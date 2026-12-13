@@ -1,0 +1,72 @@
+{
+  "compare_forced_dry_run": false,
+  "completion_tokens": 0,
+  "differences": {
+    "budget": {
+      "differs": false,
+      "effective": {
+        "max_model_calls": 1,
+        "max_recovery_calls": 0,
+        "max_tool_rounds": 0
+      },
+      "requested": {
+        "max_model_calls": null,
+        "max_recovery_calls": null,
+        "max_tool_rounds": null
+      }
+    },
+    "flags": [
+      "zero_tools_model_only"
+    ],
+    "mode": {
+      "differs": false,
+      "effective": "direct",
+      "requested": "direct"
+    },
+    "profile": {
+      "differs": false,
+      "effective": null,
+      "requested": null
+    },
+    "tools": {
+      "differs": false,
+      "requested": [],
+      "visible": []
+    }
+  },
+  "display_note": "本次仅测模型回复",
+  "dry_run": false,
+  "effective_budget": {
+    "max_model_calls": 1,
+    "max_recovery_calls": 0,
+    "max_tool_rounds": 0
+  },
+  "elapsed_ms": 126,
+  "engine": "flash",
+  "errors": [],
+  "finish_reason": "stop",
+  "level": "agent_e2e",
+  "model_calls": 1,
+  "model_source": "runtime",
+  "passed": true,
+  "prompt_tokens": 0,
+  "provider_auth": {
+    "api_key_ref": "",
+    "configured": false,
+    "resolved": false,
+    "source": "none"
+  },
+  "recovery_calls": 0,
+  "state": "completed",
+  "status": "succeeded",
+  "stop_reason": "completed",
+  "summary": "缺少查询工具",
+  "test_session_id": "test:fa03:legacy-shape-probe",
+  "tool_rounds": 0,
+  "tools_used": [],
+  "total_ms": 123,
+  "ttft_ms": 120,
+  "ttfv_ms": 120,
+  "visible_tools": [],
+  "zero_tool_reason": "model_only"
+}

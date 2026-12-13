@@ -1,0 +1,65 @@
+diff --git a/docs/evidence/v14_fa01_baseline/README.md b/docs/evidence/v14_fa01_baseline/README.md
+index 3315635..ba5d909 100644
+--- a/docs/evidence/v14_fa01_baseline/README.md
++++ b/docs/evidence/v14_fa01_baseline/README.md
+@@ -13,16 +13,18 @@
+ | `tests/test_runtime_runner.py tests/test_context_budget.py -v` | **36 passed**, same warning |
+ | Actual pg.env secret-value scan | **12 files**, 3 PASSWORD values, **0 matches** |
+ 
+-Eight redacted per-round JSON snapshots:
++Eight redacted per-round JSON snapshots (items 6–8 reflect the post-FA-04 behavior):
+ 
+ 1. `l4_complex_without_tools`: `[0]`, 1 model / 0 tool batches, old `passed=true`
+ 2. `l4_complex_explicit_tools`: `[2,2,2]`, 3 / 2, dynamic contract answer, `passed=true`
+ 3. `wecom_fast_tool_partial`: `[2,0]`, second round `tool_choice=none`, 2 / 1, only C42, completed
+ 4. `wecom_complex_complete`: `[2,2,2]`, 3 / 2, dynamic contract answer, completed, two initialize + tools/list discoveries
+ 5. `direct_api_messages_only`: `[0]`, actual mode fast_tool, 1 / 0
+-6. `zero_budget_swallowed`: explicit 0 becomes actual tool-round limit 4, two tool batches execute
+-7. `stream_length_completed`: non-empty `finish_reason=length` still completed
+-8. `stream_eof_completed`: non-empty SSE, no finish reason and no `[DONE]`, provider EOF `null`, still completed
++6. `zero_budget_honored`: explicit 0 keeps actual tool-round limit 0, no tool batches execute
++7. `stream_length_incomplete`: non-empty `finish_reason=length` is incomplete / `output_truncated`
++8. `stream_eof_incomplete`: non-empty SSE, no finish reason and no `[DONE]`, provider EOF `null`, incomplete / `stream_incomplete`
++
++FA-04 已翻转 6–8（zero_budget_honored / stream_length_incomplete / stream_eof_incomplete），见 docs/evidence/v14_fa04_termination/
+ 
+ Other characterization assertions: 65 alphabetically earlier tools exclude both ERP targets with
+ `over_max_tools` at the default limit 16; seeded contract numbers are reproducible and unseeded
+diff --git a/docs/evidence/v14_fa02_builder/README.md b/docs/evidence/v14_fa02_builder/README.md
+index 7a8e301..258389c 100644
+--- a/docs/evidence/v14_fa02_builder/README.md
++++ b/docs/evidence/v14_fa02_builder/README.md
+@@ -4,7 +4,7 @@
+ - 环境：宿主机 pytest（Python 3.13.5），PostgreSQL 测试主机 `192.168.112.55` 可达，使用 `secret/pg.env` 的 owner 连接串注入子进程；零项目容器、零真实外部模型/企微/ERP 连接。应用账号无 CREATE SCHEMA 权限，首次定向尝试 11 个 setup error，改用 owner 后通过；该失败不是代码回归。
+ - `before.json` / `after.json`：企微 fast_tool、企微 complex、直接 API 零预算三组，共 6 个模型请求。只保留角色、工具名、tool_choice、生成参数和归一化请求 SHA-256；不保留消息正文、随机 call_id、端口、合同号或测试标记。
+ - `equivalence.json`：3 组 / 6 请求逐字段一致，结果技术字段一致；归一化仅处理动态合同号、loopback 端口、随机调用/审批 ID。
+-- `builder_and_fa01.log`：构建器 12 项 + FA-01 特征化全套件 19 项 = **31 passed**。预算 `or` 回退、截断/EOF 等现状断言未翻转。
++- `builder_and_fa01.log`：构建器 12 项 + FA-01 特征化全套件 19 项 = **31 passed**。预算 `or` 回退、截断/EOF 等当时现状断言未翻转（FA-04 后续已翻转）。
+ - `targeted_regression.log`：spec §8.1 六文件 **81 passed**。
+ - `regression_and_baseline.log`：构建器 + FA-01 + 定向回归合并 **112 passed**。
+ - `postgres_matrix.log` / `postgres_matrix.xml`：`scripts/test_matrix.sh postgres -q` 全量 **2758 passed / 8 skipped / 0 failed**（1318.04s）。跳过原因以 XML 为准；未重复跑全量矩阵。
+diff --git a/tests/baseline_v14/README.md b/tests/baseline_v14/README.md
+index 4a4c9e5..235107a 100644
+--- a/tests/baseline_v14/README.md
++++ b/tests/baseline_v14/README.md
+@@ -1,8 +1,8 @@
+ # FA-01 v1.4.0 M0 baseline
+ 
+-This directory freezes **v1.3.5 behavior at `f0f220a`**, including known defects.
+-Do not change these assertions to make a later feature look correct: FA-02/04/05/09/11
+-own the corresponding behavior changes.
++This directory captures **v1.3.5 behavior at `f0f220a`**. FA-04 has since flipped
++the zero-budget / length / EOF cases to require safe termination; other known
++defects remain baseline assertions owned by FA-02/05/09/11.
+ 
+ ## Re-run
+ 
+@@ -33,7 +33,7 @@ reusing this harness need their own authenticated/internal-auth regression cover
+ | File | Coverage |
+ |---|---|
+ | `test_baseline.py` | L4 no tools / L4 explicit tools / WeCom fast_tool / WeCom complex / direct API messages-only |
+-| `test_characterization.py` | zero-budget `or` fallback, `length` completion, EOF completion, alphabetical truncation, MCP double discovery, seeded/random fixtures, FA-05 variants |
++| `test_characterization.py` | zero-budget honored, length/EOF incomplete, alphabetical truncation, MCP double discovery, seeded/random fixtures, FA-05 variants |
+ 
+ `wrong_id`, `no_contract`, and `ambiguous` ERP variants are independent fixtures for
+ FA-05. Local execution and HTTP tools are disabled; only the two ERP read-only tools

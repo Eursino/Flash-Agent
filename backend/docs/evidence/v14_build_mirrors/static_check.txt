@@ -1,0 +1,4 @@
+git_diff_check=PASS
+docker_build_check=UNAVAILABLE (legacy builder: unknown flag --check; exit 125)
+hadolint=UNAVAILABLE (command not found)
+fallback=verify_build_config.py parsed all Dockerfile logical instructions and compose YAML; see syntax_check.txt

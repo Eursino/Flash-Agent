@@ -1,0 +1,82 @@
+{
+  "base": "4efc9ca",
+  "result": "PASS",
+  "credential_scan": {
+    "files_scanned": 30,
+    "secret_values_checked": 3,
+    "matches": [],
+    "match_count": 0
+  },
+  "added_diff_security_scan": {
+    "added_lines_scanned": 639,
+    "matches": [],
+    "match_count": 0
+  },
+  "static_check": {
+    "python_files_checked": [
+      "runtime/flash_runner.py",
+      "tests/test_fa04_termination.py"
+    ],
+    "syntax_failures": []
+  },
+  "snapshot_governance": {
+    "old_name_files_remaining": [],
+    "new_name_files_present": [
+      "zero_budget_honored.json",
+      "stream_length_incomplete.json",
+      "stream_eof_incomplete.json"
+    ],
+    "unchanged_common_files": [
+      "direct_api_messages_only.json",
+      "l4_complex_explicit_tools.json",
+      "l4_complex_without_tools.json",
+      "secret_scan.json",
+      "wecom_complex_complete.json",
+      "wecom_fast_tool_partial.json"
+    ],
+    "unchanged_snapshot_count": 5
+  },
+  "documentation_checks": {
+    "fa01_readme_has_fa04_note": true,
+    "fa01_readme_has_no_old_snapshot_names": true,
+    "historical_log_wording_updated": true
+  },
+  "junit_counts": {
+    "minor1_red": {
+      "tests": 4,
+      "failures": 2,
+      "errors": 0,
+      "skipped": 0
+    },
+    "minor1_green": {
+      "tests": 4,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "minor1_mutation_red": {
+      "tests": 4,
+      "failures": 2,
+      "errors": 0,
+      "skipped": 0
+    },
+    "minor1_fa04_suite": {
+      "tests": 13,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "minor2_record": {
+      "tests": 19,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "focused_regression": {
+      "tests": 70,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  }
+}

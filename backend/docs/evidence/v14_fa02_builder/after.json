@@ -1,0 +1,163 @@
+{
+  "direct_zero_budget": {
+    "rounds": [
+      {
+        "round": 1,
+        "request_sha256": "143449dbbfd36a6bf9cf190ad2d818251e4a5a3ea60dbfef5a2ad9baf289e876",
+        "roles": [
+          "user"
+        ],
+        "tool_names": [],
+        "tool_choice": "none",
+        "generation": {
+          "model": "fa01-model",
+          "max_tokens": 1024,
+          "temperature": 0.2,
+          "reasoning_effort": "medium",
+          "stream": true
+        }
+      }
+    ],
+    "result": {
+      "state": "completed",
+      "stop_reason": "completed",
+      "succeeded": true,
+      "mode": "complex",
+      "trace": {
+        "model_calls": 1,
+        "tool_rounds": 0
+      }
+    }
+  },
+  "wecom_complex": {
+    "rounds": [
+      {
+        "round": 1,
+        "request_sha256": "bc050319681e6a2538f51f72e7f92fb591a6a1f5d3fa9f878d986e825726a615",
+        "roles": [
+          "system",
+          "user",
+          "assistant",
+          "user"
+        ],
+        "tool_names": [
+          "company_query_list",
+          "purchase_contract_list"
+        ],
+        "tool_choice": "auto",
+        "generation": {
+          "model": "fa01-model",
+          "max_tokens": 1024,
+          "temperature": 0.2,
+          "reasoning_effort": "medium",
+          "stream": true
+        }
+      },
+      {
+        "round": 2,
+        "request_sha256": "238999d13b48209230734c4e4e2716046f232b355a3bc1edecdb01215305cd03",
+        "roles": [
+          "system",
+          "user",
+          "assistant",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        "tool_names": [
+          "company_query_list",
+          "purchase_contract_list"
+        ],
+        "tool_choice": "auto",
+        "generation": {
+          "model": "fa01-model",
+          "max_tokens": 1024,
+          "temperature": 0.2,
+          "reasoning_effort": "medium",
+          "stream": true
+        }
+      },
+      {
+        "round": 3,
+        "request_sha256": "9a81f0c227cde1077a0b744392e605f2b205f8a68264240ffec0011e9c897f77",
+        "roles": [
+          "system",
+          "user",
+          "assistant",
+          "user",
+          "assistant",
+          "tool",
+          "assistant",
+          "tool"
+        ],
+        "tool_names": [
+          "company_query_list",
+          "purchase_contract_list"
+        ],
+        "tool_choice": "auto",
+        "generation": {
+          "model": "fa01-model",
+          "max_tokens": 1024,
+          "temperature": 0.2,
+          "reasoning_effort": "medium",
+          "stream": true
+        }
+      }
+    ],
+    "result": {
+      "state": "completed",
+      "stop_reason": "completed",
+      "succeeded": true,
+      "run_status": "completed"
+    }
+  },
+  "wecom_fast_tool": {
+    "rounds": [
+      {
+        "round": 1,
+        "request_sha256": "0b707302d61e57b7a86f12d0ce53089c98af11ca56adb93119d149b57c40bc1c",
+        "roles": [
+          "system",
+          "user"
+        ],
+        "tool_names": [
+          "company_query_list",
+          "purchase_contract_list"
+        ],
+        "tool_choice": "auto",
+        "generation": {
+          "model": "fa01-model",
+          "max_tokens": 1024,
+          "temperature": 0.2,
+          "reasoning_effort": "medium",
+          "stream": true
+        }
+      },
+      {
+        "round": 2,
+        "request_sha256": "36e45d5267f80de58747b7adcfc449e17ee8a7e6bd05048bdb44e369220b9d74",
+        "roles": [
+          "system",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        "tool_names": [],
+        "tool_choice": "none",
+        "generation": {
+          "model": "fa01-model",
+          "max_tokens": 1024,
+          "temperature": 0.2,
+          "reasoning_effort": "medium",
+          "stream": true
+        }
+      }
+    ],
+    "result": {
+      "state": "completed",
+      "stop_reason": "completed",
+      "succeeded": true,
+      "run_status": "completed"
+    }
+  }
+}

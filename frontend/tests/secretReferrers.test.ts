@@ -218,3 +218,39 @@ describe('DEF-016 权限 —— secrets:read（镜像后端端点守卫）', () 
     await apiPost('/auth/login', { username: 'admin', password: DEMO_PASSWORD })
   })
 })
+
+describe('D2-INFO-2 POST /secret-bindings —— 绑定目标密钥不存在', () => {
+  /** 后端 secret_service.py:259-263 bind_secret：db.get(Secret, secret_id) is None
+   *  → ApiError(404, "SECRET_NOT_FOUND", "密钥不存在")。旧 mock 归 400 VALIDATION_ERROR。 */
+  it('未知 secret_id → 404 SECRET_NOT_FOUND（实机口径，非 400 VALIDATION_ERROR）', async () => {
+    let caught: ApiError | null = null
+    try {
+      await apiPost('/secret-bindings', {
+        secret_id: 'sec-not-exist',
+        resource_type: 'runtime',
+        resource_id: 'rt-fin-01',
+        purpose: 'D2-INFO-2 守卫',
+      })
+    } catch (e) {
+      caught = e as ApiError
+    }
+    expect(caught).toBeInstanceOf(ApiError)
+    expect(caught!.status).toBe(404)
+    expect(caught!.code).toBe('SECRET_NOT_FOUND')
+  })
+
+  it('对照：已存在密钥 → 绑定成功（证明上一条非全局失败）', async () => {
+    const secret = await apiPost<{ id: string }>('/secrets', {
+      name: 'd2-info2-guard-secret', value: 'd2-info2-guard-value',
+    })
+    const binding = await apiPost<{ id: string; secret_id: string }>('/secret-bindings', {
+      secret_id: secret.id,
+      resource_type: 'runtime',
+      resource_id: 'rt-fin-01',
+      purpose: 'D2-INFO-2 对照',
+    })
+    expect(binding.secret_id).toBe(secret.id)
+    const bindings = await apiList<{ id: string }>('/secret-bindings', { secret_id: secret.id })
+    expect(bindings.items.some((b) => b.id === binding.id)).toBe(true)
+  })
+})

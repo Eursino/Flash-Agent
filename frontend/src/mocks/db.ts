@@ -271,13 +271,19 @@ function makeRuntime(
 }
 
 export const runtimes: RuntimeInfo[] = [
-  makeRuntime('rt-fin-01', 'finance-assistant-01', 'node-a', 'online', ['grp-finance']),
+  // FA-03：capabilities 声明 test_execution_profile 的 Runtime 才接受 execution_profile
+  // （后端 409 RUNTIME_CAPABILITY_UNSUPPORTED）；未声明的 Runtime 保持旧行为。
+  makeRuntime('rt-fin-01', 'finance-assistant-01', 'node-a', 'online', ['grp-finance'], {
+    capabilities: ['test_execution_profile'],
+  }),
   makeRuntime('rt-fin-02', 'finance-assistant-02', 'node-a', 'online', ['grp-finance'], {
     desired_version_id: 'cv-fin-v3', applied_version_id: 'cv-fin-v2', config_status: 'drift', in_flight_tasks: 2,
+    capabilities: ['test_execution_profile'],
   }),
   makeRuntime('rt-fin-03', 'finance-assistant-03', 'node-b', 'degraded', ['grp-finance'], { in_flight_tasks: 0 }),
   makeRuntime('rt-sup-01', 'support-assistant-01', 'node-b', 'online', ['grp-support'], {
     desired_version_id: 'cv-sup-v1', applied_version_id: 'cv-sup-v1', last_good_version_id: 'cv-sup-v1',
+    capabilities: ['test_execution_profile'],
   }),
   makeRuntime('rt-sup-02', 'support-assistant-02', 'node-b', 'offline', ['grp-support'], {
     last_seen_at: hoursAgo(3), in_flight_tasks: 0,
@@ -1088,6 +1094,31 @@ function seedTests(): void {
     summary: '',
   }
   tests.push(unresolved)
+  // R1-MINOR-4：预置用例（case_id）演示种子 —— 让列表「模拟模型」分栏在演示里可见
+  // （此前无任何 model_source='fixture' 记录，分栏恒为空）。
+  // 镜像后端 case_runner.py:141-160 预置用例路径：model_source=fixture + 业务字段；
+  // single_mcp_read 见 shared/protocols/test_cases.py:177-197（无 business_assertion →
+  // evaluate_task 返回 unknown/no_business_assertion/unverified，technical_passed 独立）。
+  const fixture = mk('test-seed-08', 'rt-fin-01', 'agent_e2e', 'succeeded', 30, 360, 430, 3200)
+  fixture.request = {
+    ...fixture.request,
+    case_id: 'single_mcp_read',
+    mode: 'fast_tool',
+    prompt: '检索合同模板相关政策，并给出一句话结论。',
+    tool_policy: 'read_only',
+    timeout_seconds: 20,
+  }
+  fixture.result = {
+    ...fixture.result!,
+    model_source: 'fixture',
+    model_finish_reason: 'stop',
+    technical_passed: true,
+    task_status: 'unknown',
+    task_reason: 'no_business_assertion',
+    evaluation_basis: 'unverified',
+    missing_steps: [],
+  }
+  tests.push(fixture)
 }
 
 function seedAudit(): void {

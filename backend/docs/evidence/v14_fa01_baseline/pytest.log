@@ -1,0 +1,35 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/v14-fa01
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 19 items
+
+tests/baseline_v14/test_baseline.py::test_l4_complex_without_tools_passes_without_business_tools PASSED [  5%]
+tests/baseline_v14/test_baseline.py::test_l4_complex_explicit_tools_completes_two_dependent_steps PASSED [ 10%]
+tests/baseline_v14/test_baseline.py::test_wecom_fast_tool_stops_after_customer_id PASSED [ 15%]
+tests/baseline_v14/test_baseline.py::test_wecom_complex_completes_two_dependent_steps PASSED [ 21%]
+tests/baseline_v14/test_baseline.py::test_direct_api_messages_only_defaults_to_fast_tool_without_tools PASSED [ 26%]
+tests/baseline_v14/test_characterization.py::test_zero_round_override_is_swallowed_by_or_fallback PASSED [ 31%]
+tests/baseline_v14/test_characterization.py::test_nonempty_truncated_or_unterminated_stream_is_completed[length] PASSED [ 36%]
+tests/baseline_v14/test_characterization.py::test_nonempty_truncated_or_unterminated_stream_is_completed[eof] PASSED [ 42%]
+tests/baseline_v14/test_characterization.py::test_alphabetical_truncation_excludes_both_erp_targets PASSED [ 47%]
+tests/baseline_v14/test_characterization.py::test_dynamic_contract_number_is_seeded_or_random[7] PASSED [ 52%]
+tests/baseline_v14/test_characterization.py::test_dynamic_contract_number_is_seeded_or_random[11] PASSED [ 57%]
+tests/baseline_v14/test_characterization.py::test_dynamic_contract_number_is_seeded_or_random[None] PASSED [ 63%]
+tests/baseline_v14/test_characterization.py::test_snapshot_reasoning_bytes_tracks_actual_chunks PASSED [ 68%]
+tests/baseline_v14/test_characterization.py::test_answer_matches_receipt_uses_real_values_before_redaction PASSED [ 73%]
+tests/baseline_v14/test_characterization.py::test_secret_scan_is_readonly_and_includes_its_report PASSED [ 78%]
+tests/baseline_v14/test_characterization.py::test_result_view_covers_l4_and_channel_shapes PASSED [ 84%]
+tests/baseline_v14/test_characterization.py::test_fixture_variants_are_independent_read_only_fixtures[wrong_id-arguments0-WRONG_ID] PASSED [ 89%]
+tests/baseline_v14/test_characterization.py::test_fixture_variants_are_independent_read_only_fixtures[no_contract-arguments1-None] PASSED [ 94%]
+tests/baseline_v14/test_characterization.py::test_fixture_variants_are_independent_read_only_fixtures[ambiguous-arguments2-None] PASSED [100%]
+
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 19 passed, 1 warning in 1.97s =========================

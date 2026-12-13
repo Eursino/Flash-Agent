@@ -463,7 +463,8 @@ async def test_write_keyword_with_only_read_tool_does_not_require_approval(runti
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
 async def test_tool_round_budget_truncates_before_any_mcp_call(runtime_env):
-    set_llm_tool("search_docs")
+    # Zero budget removes the schema; a rogue provider must still be rejected.
+    mock_llm.app.state.scenario_override = "rogue_tool"
     app = runtime_env["build"](max_tool_rounds=0, max_model_calls=2)
     server = runtime_env["server"]
 

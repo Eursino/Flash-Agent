@@ -1,0 +1,1429 @@
+{
+  "direct_default": {
+    "erp_calls": [],
+    "requests": [
+      {
+        "max_tokens": 1024,
+        "messages": [
+          {
+            "content": "请查松岚贸易最近一份合同编号",
+            "role": "user"
+          }
+        ],
+        "model": "fa01-model",
+        "reasoning_effort": "medium",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0.2,
+        "tool_choice": "none"
+      }
+    ],
+    "result": {
+      "approval_required": false,
+      "budget": {
+        "model_calls_limit": 2,
+        "model_calls_used": 1,
+        "recovery_calls_limit": 0,
+        "recovery_calls_used": 0,
+        "tool_rounds_limit": 1,
+        "tool_rounds_used": 0
+      },
+      "engine": "flash",
+      "error": null,
+      "final_content": "缺少查询工具",
+      "metadata": {
+        "context": {
+          "budget": {
+            "compression_threshold": 19660,
+            "history_tokens": 24576,
+            "media_token_capacity": 4096,
+            "media_tokens": 0,
+            "output_reserve": 2048,
+            "system_prompt_tokens": 2048,
+            "tool_result_max_tokens": 2048,
+            "tool_schema_tokens": 4096,
+            "total_tokens": 32768
+          },
+          "compressed": false,
+          "dropped_messages": 0,
+          "dropped_tool_names": [],
+          "dropped_tools": 0,
+          "estimated_tokens": 10,
+          "history_tokens_used": 10,
+          "input_messages": 1,
+          "input_tools": 0,
+          "output_messages": 1,
+          "pinned_tools_kept": [],
+          "tool_schema_tokens_used": 0,
+          "truncated_tool_results": 0,
+          "within_budget": true
+        },
+        "conversation": {
+          "config_snapshot": {
+            "adaptation": {
+              "applied": [
+                "reasoning_effort=medium"
+              ],
+              "conflicts": [],
+              "extra_params": [],
+              "supported": true,
+              "unsupported": [],
+              "vendor": "strata"
+            },
+            "engine_actual": "flash",
+            "engine_requested": "flash",
+            "entrypoint": "execute",
+            "fallback_reason": null,
+            "generation": {
+              "context_window": 32768,
+              "max_tokens": 1024,
+              "temperature": 0.2,
+              "timeout_seconds": 60.0
+            },
+            "provider": {
+              "base_url": "<PROVIDER>/v1",
+              "model": "fa01-model",
+              "vendor": "strata"
+            },
+            "runner": {
+              "configured": {
+                "max_model_calls": 6,
+                "max_recovery_calls": 0,
+                "max_tool_rounds": 4,
+                "mode": "complex"
+              },
+              "effective": {
+                "max_model_calls": 2,
+                "max_recovery_calls": 0,
+                "max_tool_rounds": 1,
+                "mode": "fast_tool"
+              },
+              "max_model_calls": 6,
+              "max_recovery_calls": 0,
+              "max_tool_rounds": 4,
+              "mode": "complex"
+            },
+            "thinking": {
+              "enable_thinking": true,
+              "reasoning_effort": "medium"
+            },
+            "version_id": "fa01"
+          },
+          "config_snapshot_id": "3923f962be430172",
+          "context": {
+            "config_snapshot_id": "3923f962be430172",
+            "context": {
+              "budget": {
+                "compression_threshold": 19660,
+                "history_tokens": 24576,
+                "media_token_capacity": 4096,
+                "media_tokens": 0,
+                "output_reserve": 2048,
+                "system_prompt_tokens": 2048,
+                "tool_result_max_tokens": 2048,
+                "tool_schema_tokens": 4096,
+                "total_tokens": 32768
+              },
+              "compressed": false,
+              "dropped_messages": 0,
+              "dropped_tool_names": [],
+              "dropped_tools": 0,
+              "estimated_tokens": 10,
+              "history_tokens_used": 10,
+              "input_messages": 1,
+              "input_tools": 0,
+              "output_messages": 1,
+              "pinned_tools_kept": [],
+              "tool_schema_tokens_used": 0,
+              "truncated_tool_results": 0,
+              "within_budget": true
+            },
+            "entrypoint": "execute",
+            "profile": {
+              "chars": 0,
+              "sha256": null,
+              "tokens": 0,
+              "version": "none"
+            },
+            "tool_catalog": {
+              "authorized_count": 2,
+              "builtin": 0,
+              "denied_count": 0,
+              "discovered": 2,
+              "excluded": {},
+              "stage_details": {
+                "after_authorized": 2,
+                "after_denied": 2,
+                "after_duplicate": 2,
+                "after_other_policy": 2,
+                "after_read_only": 2,
+                "after_schema": 2,
+                "after_task_scope": 2,
+                "after_visible_limit": 2,
+                "after_write_policy": 2,
+                "pre_policy": 2
+              },
+              "stages": [
+                2,
+                2,
+                2
+              ],
+              "visible_limit": 16
+            },
+            "visible_tool_names": []
+          },
+          "entrypoint": "execute",
+          "request_rounds": [
+            {
+              "adaptation": {
+                "applied": [
+                  "reasoning_effort=medium"
+                ],
+                "conflicts": [],
+                "unsupported": []
+              },
+              "effective_budget": {
+                "max_model_calls": 2,
+                "max_recovery_calls": 0,
+                "max_tool_rounds": 1
+              },
+              "finish_reason": "stop",
+              "generation": {
+                "max_tokens": 1024,
+                "model": "fa01-model",
+                "reasoning_effort": "medium",
+                "stream": true,
+                "stream_options": {
+                  "include_usage": true
+                },
+                "temperature": 0.2
+              },
+              "roles": [
+                "user"
+              ],
+              "stream_incomplete": false,
+              "tool_call_ids": [],
+              "tool_choice": "none",
+              "tool_names": [],
+              "tool_result_refs": []
+            }
+          ]
+        },
+        "media": {
+          "context_lines": [],
+          "errors": [],
+          "injected_images": 0,
+          "mode": "disabled",
+          "plan": {},
+          "receipt": "",
+          "vision_model": ""
+        },
+        "model_finish_reasons": [
+          "stop"
+        ],
+        "policy": {
+          "max_model_calls": 2,
+          "max_recovery_calls": 0,
+          "max_tool_rounds": 1,
+          "mode": "fast_tool"
+        },
+        "session_key": "",
+        "vendor_adaptation": {
+          "applied": [
+            "reasoning_effort=medium"
+          ],
+          "conflicts": [],
+          "extra_params": [],
+          "supported": true,
+          "unsupported": [],
+          "vendor": "strata"
+        }
+      },
+      "mode": "fast_tool",
+      "model_finish_reason": "stop",
+      "pending_tool_calls": [],
+      "state": "completed",
+      "stop_reason": "completed",
+      "succeeded": true,
+      "tool_results": [],
+      "tools_used": [],
+      "trace": {
+        "completion_tokens": 0,
+        "first_visible_answer_ms": 16,
+        "model_calls": 1,
+        "prompt_tokens": 0,
+        "recovery_calls": 0,
+        "stream_segments": 0,
+        "tool_exec_ms": 0,
+        "tool_rounds": 0,
+        "total_ms": 18,
+        "ttft_ms": 15,
+        "ttfv_ms": 16,
+        "usage_estimated": false
+      },
+      "user_message": ""
+    },
+    "rpc_methods": [
+      "initialize",
+      "tools/list"
+    ]
+  },
+  "direct_zero_budget": {
+    "erp_calls": [],
+    "requests": [
+      {
+        "max_tokens": 1024,
+        "messages": [
+          {
+            "content": "请查松岚贸易最近一份合同编号",
+            "role": "user"
+          }
+        ],
+        "model": "fa01-model",
+        "reasoning_effort": "medium",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0.2,
+        "tool_choice": "none"
+      }
+    ],
+    "result": {
+      "approval_required": false,
+      "budget": {
+        "model_calls_limit": 6,
+        "model_calls_used": 1,
+        "recovery_calls_limit": 0,
+        "recovery_calls_used": 0,
+        "tool_rounds_limit": 0,
+        "tool_rounds_used": 0
+      },
+      "engine": "flash",
+      "error": null,
+      "final_content": "缺少查询工具",
+      "metadata": {
+        "context": {
+          "budget": {
+            "compression_threshold": 19660,
+            "history_tokens": 24576,
+            "media_token_capacity": 4096,
+            "media_tokens": 0,
+            "output_reserve": 2048,
+            "system_prompt_tokens": 2048,
+            "tool_result_max_tokens": 2048,
+            "tool_schema_tokens": 4096,
+            "total_tokens": 32768
+          },
+          "compressed": false,
+          "dropped_messages": 0,
+          "dropped_tool_names": [],
+          "dropped_tools": 0,
+          "estimated_tokens": 10,
+          "history_tokens_used": 10,
+          "input_messages": 1,
+          "input_tools": 0,
+          "output_messages": 1,
+          "pinned_tools_kept": [],
+          "tool_schema_tokens_used": 0,
+          "truncated_tool_results": 0,
+          "within_budget": true
+        },
+        "conversation": {
+          "config_snapshot": {
+            "adaptation": {
+              "applied": [
+                "reasoning_effort=medium"
+              ],
+              "conflicts": [],
+              "extra_params": [],
+              "supported": true,
+              "unsupported": [],
+              "vendor": "strata"
+            },
+            "engine_actual": "flash",
+            "engine_requested": "flash",
+            "entrypoint": "execute",
+            "fallback_reason": null,
+            "generation": {
+              "context_window": 32768,
+              "max_tokens": 1024,
+              "temperature": 0.2,
+              "timeout_seconds": 60.0
+            },
+            "provider": {
+              "base_url": "<PROVIDER>/v1",
+              "model": "fa01-model",
+              "vendor": "strata"
+            },
+            "runner": {
+              "configured": {
+                "max_model_calls": 6,
+                "max_recovery_calls": 0,
+                "max_tool_rounds": 4,
+                "mode": "complex"
+              },
+              "effective": {
+                "max_model_calls": 6,
+                "max_recovery_calls": 0,
+                "max_tool_rounds": 0,
+                "mode": "complex"
+              },
+              "max_model_calls": 6,
+              "max_recovery_calls": 0,
+              "max_tool_rounds": 4,
+              "mode": "complex"
+            },
+            "thinking": {
+              "enable_thinking": true,
+              "reasoning_effort": "medium"
+            },
+            "version_id": "fa01"
+          },
+          "config_snapshot_id": "85da436ccc68d0a5",
+          "context": {
+            "config_snapshot_id": "85da436ccc68d0a5",
+            "context": {
+              "budget": {
+                "compression_threshold": 19660,
+                "history_tokens": 24576,
+                "media_token_capacity": 4096,
+                "media_tokens": 0,
+                "output_reserve": 2048,
+                "system_prompt_tokens": 2048,
+                "tool_result_max_tokens": 2048,
+                "tool_schema_tokens": 4096,
+                "total_tokens": 32768
+              },
+              "compressed": false,
+              "dropped_messages": 0,
+              "dropped_tool_names": [],
+              "dropped_tools": 0,
+              "estimated_tokens": 10,
+              "history_tokens_used": 10,
+              "input_messages": 1,
+              "input_tools": 0,
+              "output_messages": 1,
+              "pinned_tools_kept": [],
+              "tool_schema_tokens_used": 0,
+              "truncated_tool_results": 0,
+              "within_budget": true
+            },
+            "entrypoint": "execute",
+            "profile": {
+              "chars": 0,
+              "sha256": null,
+              "tokens": 0,
+              "version": "none"
+            },
+            "tool_catalog": {
+              "authorized_count": 2,
+              "builtin": 0,
+              "denied_count": 0,
+              "discovered": 2,
+              "excluded": {},
+              "stage_details": {
+                "after_authorized": 2,
+                "after_denied": 2,
+                "after_duplicate": 2,
+                "after_other_policy": 2,
+                "after_read_only": 2,
+                "after_schema": 2,
+                "after_task_scope": 2,
+                "after_visible_limit": 2,
+                "after_write_policy": 2,
+                "pre_policy": 2
+              },
+              "stages": [
+                2,
+                2,
+                2
+              ],
+              "visible_limit": 16
+            },
+            "visible_tool_names": []
+          },
+          "entrypoint": "execute",
+          "request_rounds": [
+            {
+              "adaptation": {
+                "applied": [
+                  "reasoning_effort=medium"
+                ],
+                "conflicts": [],
+                "unsupported": []
+              },
+              "effective_budget": {
+                "max_model_calls": 6,
+                "max_recovery_calls": 0,
+                "max_tool_rounds": 0
+              },
+              "finish_reason": "stop",
+              "generation": {
+                "max_tokens": 1024,
+                "model": "fa01-model",
+                "reasoning_effort": "medium",
+                "stream": true,
+                "stream_options": {
+                  "include_usage": true
+                },
+                "temperature": 0.2
+              },
+              "roles": [
+                "user"
+              ],
+              "stream_incomplete": false,
+              "tool_call_ids": [],
+              "tool_choice": "none",
+              "tool_names": [],
+              "tool_result_refs": []
+            }
+          ]
+        },
+        "media": {
+          "context_lines": [],
+          "errors": [],
+          "injected_images": 0,
+          "mode": "disabled",
+          "plan": {},
+          "receipt": "",
+          "vision_model": ""
+        },
+        "model_finish_reasons": [
+          "stop"
+        ],
+        "policy": {
+          "max_model_calls": 6,
+          "max_recovery_calls": 0,
+          "max_tool_rounds": 0,
+          "mode": "complex"
+        },
+        "session_key": "",
+        "vendor_adaptation": {
+          "applied": [
+            "reasoning_effort=medium"
+          ],
+          "conflicts": [],
+          "extra_params": [],
+          "supported": true,
+          "unsupported": [],
+          "vendor": "strata"
+        }
+      },
+      "mode": "complex",
+      "model_finish_reason": "stop",
+      "pending_tool_calls": [],
+      "state": "completed",
+      "stop_reason": "completed",
+      "succeeded": true,
+      "tool_results": [],
+      "tools_used": [],
+      "trace": {
+        "completion_tokens": 0,
+        "first_visible_answer_ms": 13,
+        "model_calls": 1,
+        "prompt_tokens": 0,
+        "recovery_calls": 0,
+        "stream_segments": 0,
+        "tool_exec_ms": 0,
+        "tool_rounds": 0,
+        "total_ms": 16,
+        "ttft_ms": 13,
+        "ttfv_ms": 13,
+        "usage_estimated": false
+      },
+      "user_message": ""
+    },
+    "rpc_methods": [
+      "initialize",
+      "tools/list"
+    ]
+  },
+  "wecom_complex": {
+    "erp_calls": [
+      {
+        "arguments": {
+          "customer_name": "松岚贸易"
+        },
+        "name": "company_query_list"
+      },
+      {
+        "arguments": {
+          "customer_id": "C42"
+        },
+        "name": "purchase_contract_list"
+      }
+    ],
+    "requests": [
+      {
+        "max_tokens": 1024,
+        "messages": [
+          {
+            "content": "<!-- profile: SOUL SOUL.md v1 sha256=dc049f64c79fc1432611772cd36c2dc6793b1116b0303a986c31a408e12dd4ab -->\nFA01_PROFILE_MARKER_7f3a\n\n---\n\n你当前使用 Strata 的 fa01-model（endpoint <PROVIDER>/v1）；被问到用什么模型时如实回答这个标识。",
+            "role": "system"
+          },
+          {
+            "content": "请查松岚贸易最近一份合同编号",
+            "role": "user"
+          }
+        ],
+        "model": "fa01-model",
+        "reasoning_effort": "medium",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0.2,
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "function": {
+              "description": "按客户名查客户 ID",
+              "name": "company_query_list",
+              "parameters": {
+                "properties": {
+                  "customer_name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "customer_name"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "按客户 ID 查合同",
+              "name": "purchase_contract_list",
+              "parameters": {
+                "properties": {
+                  "customer_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "customer_id"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "max_tokens": 1024,
+        "messages": [
+          {
+            "content": "<!-- profile: SOUL SOUL.md v1 sha256=dc049f64c79fc1432611772cd36c2dc6793b1116b0303a986c31a408e12dd4ab -->\nFA01_PROFILE_MARKER_7f3a\n\n---\n\n你当前使用 Strata 的 fa01-model（endpoint <PROVIDER>/v1）；被问到用什么模型时如实回答这个标识。",
+            "role": "system"
+          },
+          {
+            "content": "请查松岚贸易最近一份合同编号",
+            "role": "user"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"customer_name\": \"松岚贸易\"}",
+                  "name": "company_query_list"
+                },
+                "id": "fa01-<N>",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "{\"customers\": [{\"id\": \"C42\"}]}",
+            "name": "company_query_list",
+            "role": "tool",
+            "tool_call_id": "fa01-<N>"
+          }
+        ],
+        "model": "fa01-model",
+        "reasoning_effort": "medium",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0.2,
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "function": {
+              "description": "按客户名查客户 ID",
+              "name": "company_query_list",
+              "parameters": {
+                "properties": {
+                  "customer_name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "customer_name"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "按客户 ID 查合同",
+              "name": "purchase_contract_list",
+              "parameters": {
+                "properties": {
+                  "customer_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "customer_id"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "max_tokens": 1024,
+        "messages": [
+          {
+            "content": "<!-- profile: SOUL SOUL.md v1 sha256=dc049f64c79fc1432611772cd36c2dc6793b1116b0303a986c31a408e12dd4ab -->\nFA01_PROFILE_MARKER_7f3a\n\n---\n\n你当前使用 Strata 的 fa01-model（endpoint <PROVIDER>/v1）；被问到用什么模型时如实回答这个标识。",
+            "role": "system"
+          },
+          {
+            "content": "请查松岚贸易最近一份合同编号",
+            "role": "user"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"customer_name\": \"松岚贸易\"}",
+                  "name": "company_query_list"
+                },
+                "id": "fa01-<N>",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "{\"customers\": [{\"id\": \"C42\"}]}",
+            "name": "company_query_list",
+            "role": "tool",
+            "tool_call_id": "fa01-<N>"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"customer_id\": \"C42\"}",
+                  "name": "purchase_contract_list"
+                },
+                "id": "fa01-<N>",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "{\"contracts\": [{\"contract_no\": \"PO-<DYNAMIC>\"}]}",
+            "name": "purchase_contract_list",
+            "role": "tool",
+            "tool_call_id": "fa01-<N>"
+          }
+        ],
+        "model": "fa01-model",
+        "reasoning_effort": "medium",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0.2,
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "function": {
+              "description": "按客户名查客户 ID",
+              "name": "company_query_list",
+              "parameters": {
+                "properties": {
+                  "customer_name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "customer_name"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "按客户 ID 查合同",
+              "name": "purchase_contract_list",
+              "parameters": {
+                "properties": {
+                  "customer_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "customer_id"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      }
+    ],
+    "result": {
+      "approval_reason": "",
+      "approval_required": false,
+      "conversation": {
+        "config_snapshot": {
+          "adaptation": {
+            "applied": [
+              "reasoning_effort=medium"
+            ],
+            "conflicts": [],
+            "extra_params": [],
+            "supported": true,
+            "unsupported": [],
+            "vendor": "strata"
+          },
+          "engine_actual": "flash",
+          "engine_requested": "flash",
+          "entrypoint": "wecom",
+          "fallback_reason": null,
+          "generation": {
+            "context_window": 32768,
+            "max_tokens": 1024,
+            "temperature": 0.2,
+            "timeout_seconds": 60.0
+          },
+          "provider": {
+            "base_url": "<PROVIDER>/v1",
+            "model": "fa01-model",
+            "vendor": "strata"
+          },
+          "runner": {
+            "configured": {
+              "max_model_calls": 6,
+              "max_recovery_calls": 0,
+              "max_tool_rounds": 4,
+              "mode": "complex"
+            },
+            "effective": {
+              "max_model_calls": 6,
+              "max_recovery_calls": 0,
+              "max_tool_rounds": 4,
+              "mode": "complex"
+            },
+            "max_model_calls": 6,
+            "max_recovery_calls": 0,
+            "max_tool_rounds": 4,
+            "mode": "complex"
+          },
+          "thinking": {
+            "enable_thinking": true,
+            "reasoning_effort": "medium"
+          },
+          "version_id": "fa01"
+        },
+        "config_snapshot_id": "ae8ee7c1720e8d3b",
+        "context": {
+          "config_snapshot_id": "ae8ee7c1720e8d3b",
+          "context": {
+            "budget": {
+              "compression_threshold": 19660,
+              "history_tokens": 24576,
+              "media_token_capacity": 4096,
+              "media_tokens": 0,
+              "output_reserve": 2048,
+              "system_prompt_tokens": 2048,
+              "tool_result_max_tokens": 2048,
+              "tool_schema_tokens": 4096,
+              "total_tokens": 32768
+            },
+            "compressed": false,
+            "dropped_messages": 0,
+            "dropped_tool_names": [],
+            "dropped_tools": 0,
+            "estimated_tokens": 271,
+            "history_tokens_used": 10,
+            "input_messages": 1,
+            "input_tools": 2,
+            "output_messages": 2,
+            "pinned_tools_kept": [],
+            "tool_schema_tokens_used": 170,
+            "truncated_tool_results": 0,
+            "within_budget": true
+          },
+          "entrypoint": "wecom",
+          "profile": {
+            "chars": 217,
+            "sha256": "9bec9f83d0eafc8c5ea90443c70b4f837d9993fecff1343ae5620e999b0fc1bc",
+            "tokens": 87,
+            "version": "inline"
+          },
+          "tool_catalog": {
+            "authorized_count": 2,
+            "builtin": 0,
+            "denied_count": 0,
+            "discovered": 2,
+            "excluded": {},
+            "stage_details": {
+              "after_authorized": 2,
+              "after_denied": 2,
+              "after_duplicate": 2,
+              "after_other_policy": 2,
+              "after_read_only": 2,
+              "after_schema": 2,
+              "after_task_scope": 2,
+              "after_visible_limit": 2,
+              "after_write_policy": 2,
+              "pre_policy": 2
+            },
+            "stages": [
+              2,
+              2,
+              2
+            ],
+            "visible_limit": 16
+          },
+          "visible_tool_names": [
+            "company_query_list",
+            "purchase_contract_list"
+          ]
+        },
+        "entrypoint": "wecom",
+        "request_rounds": [
+          {
+            "adaptation": {
+              "applied": [
+                "reasoning_effort=medium"
+              ],
+              "conflicts": [],
+              "unsupported": []
+            },
+            "effective_budget": {
+              "max_model_calls": 6,
+              "max_recovery_calls": 0,
+              "max_tool_rounds": 4
+            },
+            "finish_reason": "tool_calls",
+            "generation": {
+              "max_tokens": 1024,
+              "model": "fa01-model",
+              "reasoning_effort": "medium",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.2
+            },
+            "roles": [
+              "system",
+              "user"
+            ],
+            "stream_incomplete": false,
+            "tool_call_ids": [],
+            "tool_choice": "auto",
+            "tool_names": [
+              "company_query_list",
+              "purchase_contract_list"
+            ],
+            "tool_result_refs": []
+          },
+          {
+            "adaptation": {
+              "applied": [
+                "reasoning_effort=medium"
+              ],
+              "conflicts": [],
+              "unsupported": []
+            },
+            "effective_budget": {
+              "max_model_calls": 6,
+              "max_recovery_calls": 0,
+              "max_tool_rounds": 4
+            },
+            "finish_reason": "tool_calls",
+            "generation": {
+              "max_tokens": 1024,
+              "model": "fa01-model",
+              "reasoning_effort": "medium",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.2
+            },
+            "roles": [
+              "system",
+              "user",
+              "assistant",
+              "tool"
+            ],
+            "stream_incomplete": false,
+            "tool_call_ids": [
+              "<call_id>"
+            ],
+            "tool_choice": "auto",
+            "tool_names": [
+              "company_query_list",
+              "purchase_contract_list"
+            ],
+            "tool_result_refs": [
+              "<call_id>"
+            ]
+          },
+          {
+            "adaptation": {
+              "applied": [
+                "reasoning_effort=medium"
+              ],
+              "conflicts": [],
+              "unsupported": []
+            },
+            "effective_budget": {
+              "max_model_calls": 6,
+              "max_recovery_calls": 0,
+              "max_tool_rounds": 4
+            },
+            "finish_reason": "stop",
+            "generation": {
+              "max_tokens": 1024,
+              "model": "fa01-model",
+              "reasoning_effort": "medium",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.2
+            },
+            "roles": [
+              "system",
+              "user",
+              "assistant",
+              "tool",
+              "assistant",
+              "tool"
+            ],
+            "stream_incomplete": false,
+            "tool_call_ids": [
+              "<call_id>",
+              "<call_id>"
+            ],
+            "tool_choice": "auto",
+            "tool_names": [
+              "company_query_list",
+              "purchase_contract_list"
+            ],
+            "tool_result_refs": [
+              "<call_id>",
+              "<call_id>"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "executed": true,
+      "executed_call_ids": [
+        "fa01-<N>",
+        "fa01-<N>"
+      ],
+      "executed_tool_calls": [
+        {
+          "call_id": "fa01-<N>",
+          "error_code": null,
+          "name": "company_query_list",
+          "ok": true
+        },
+        {
+          "call_id": "fa01-<N>",
+          "error_code": null,
+          "name": "purchase_contract_list",
+          "ok": true
+        }
+      ],
+      "executed_tools": 2,
+      "pending_tool_calls": [],
+      "reply": "PO-<DYNAMIC>",
+      "run_status": "completed",
+      "state": "completed",
+      "stop_reason": "completed",
+      "succeeded": true,
+      "user_message": ""
+    },
+    "rpc_methods": [
+      "initialize",
+      "tools/list",
+      "initialize",
+      "tools/list",
+      "tools/call",
+      "tools/call"
+    ]
+  },
+  "wecom_fast_tool": {
+    "erp_calls": [
+      {
+        "arguments": {
+          "customer_name": "松岚贸易"
+        },
+        "name": "company_query_list"
+      }
+    ],
+    "requests": [
+      {
+        "max_tokens": 1024,
+        "messages": [
+          {
+            "content": "<!-- profile: SOUL SOUL.md v1 sha256=dc049f64c79fc1432611772cd36c2dc6793b1116b0303a986c31a408e12dd4ab -->\nFA01_PROFILE_MARKER_7f3a\n\n---\n\n你当前使用 Strata 的 fa01-model（endpoint <PROVIDER>/v1）；被问到用什么模型时如实回答这个标识。",
+            "role": "system"
+          },
+          {
+            "content": "请查松岚贸易最近一份合同编号",
+            "role": "user"
+          }
+        ],
+        "model": "fa01-model",
+        "reasoning_effort": "medium",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0.2,
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "function": {
+              "description": "按客户名查客户 ID",
+              "name": "company_query_list",
+              "parameters": {
+                "properties": {
+                  "customer_name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "customer_name"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          },
+          {
+            "function": {
+              "description": "按客户 ID 查合同",
+              "name": "purchase_contract_list",
+              "parameters": {
+                "properties": {
+                  "customer_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "customer_id"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "max_tokens": 1024,
+        "messages": [
+          {
+            "content": "<!-- profile: SOUL SOUL.md v1 sha256=dc049f64c79fc1432611772cd36c2dc6793b1116b0303a986c31a408e12dd4ab -->\nFA01_PROFILE_MARKER_7f3a\n\n---\n\n你当前使用 Strata 的 fa01-model（endpoint <PROVIDER>/v1）；被问到用什么模型时如实回答这个标识。",
+            "role": "system"
+          },
+          {
+            "content": "请查松岚贸易最近一份合同编号",
+            "role": "user"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"customer_name\": \"松岚贸易\"}",
+                  "name": "company_query_list"
+                },
+                "id": "fa01-<N>",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "{\"customers\": [{\"id\": \"C42\"}]}",
+            "name": "company_query_list",
+            "role": "tool",
+            "tool_call_id": "fa01-<N>"
+          }
+        ],
+        "model": "fa01-model",
+        "reasoning_effort": "medium",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "temperature": 0.2,
+        "tool_choice": "none"
+      }
+    ],
+    "result": {
+      "approval_reason": "",
+      "approval_required": false,
+      "conversation": {
+        "config_snapshot": {
+          "adaptation": {
+            "applied": [
+              "reasoning_effort=medium"
+            ],
+            "conflicts": [],
+            "extra_params": [],
+            "supported": true,
+            "unsupported": [],
+            "vendor": "strata"
+          },
+          "engine_actual": "flash",
+          "engine_requested": "flash",
+          "entrypoint": "wecom",
+          "fallback_reason": null,
+          "generation": {
+            "context_window": 32768,
+            "max_tokens": 1024,
+            "temperature": 0.2,
+            "timeout_seconds": 60.0
+          },
+          "provider": {
+            "base_url": "<PROVIDER>/v1",
+            "model": "fa01-model",
+            "vendor": "strata"
+          },
+          "runner": {
+            "configured": {
+              "max_model_calls": 6,
+              "max_recovery_calls": 0,
+              "max_tool_rounds": 4,
+              "mode": "fast_tool"
+            },
+            "effective": {
+              "max_model_calls": 2,
+              "max_recovery_calls": 0,
+              "max_tool_rounds": 1,
+              "mode": "fast_tool"
+            },
+            "max_model_calls": 6,
+            "max_recovery_calls": 0,
+            "max_tool_rounds": 4,
+            "mode": "fast_tool"
+          },
+          "thinking": {
+            "enable_thinking": true,
+            "reasoning_effort": "medium"
+          },
+          "version_id": "fa01"
+        },
+        "config_snapshot_id": "6fab751d53a5ed45",
+        "context": {
+          "config_snapshot_id": "6fab751d53a5ed45",
+          "context": {
+            "budget": {
+              "compression_threshold": 19660,
+              "history_tokens": 24576,
+              "media_token_capacity": 4096,
+              "media_tokens": 0,
+              "output_reserve": 2048,
+              "system_prompt_tokens": 2048,
+              "tool_result_max_tokens": 2048,
+              "tool_schema_tokens": 4096,
+              "total_tokens": 32768
+            },
+            "compressed": false,
+            "dropped_messages": 0,
+            "dropped_tool_names": [],
+            "dropped_tools": 0,
+            "estimated_tokens": 271,
+            "history_tokens_used": 10,
+            "input_messages": 1,
+            "input_tools": 2,
+            "output_messages": 2,
+            "pinned_tools_kept": [],
+            "tool_schema_tokens_used": 170,
+            "truncated_tool_results": 0,
+            "within_budget": true
+          },
+          "entrypoint": "wecom",
+          "profile": {
+            "chars": 217,
+            "sha256": "9bec9f83d0eafc8c5ea90443c70b4f837d9993fecff1343ae5620e999b0fc1bc",
+            "tokens": 87,
+            "version": "inline"
+          },
+          "tool_catalog": {
+            "authorized_count": 2,
+            "builtin": 0,
+            "denied_count": 0,
+            "discovered": 2,
+            "excluded": {},
+            "stage_details": {
+              "after_authorized": 2,
+              "after_denied": 2,
+              "after_duplicate": 2,
+              "after_other_policy": 2,
+              "after_read_only": 2,
+              "after_schema": 2,
+              "after_task_scope": 2,
+              "after_visible_limit": 2,
+              "after_write_policy": 2,
+              "pre_policy": 2
+            },
+            "stages": [
+              2,
+              2,
+              2
+            ],
+            "visible_limit": 16
+          },
+          "visible_tool_names": [
+            "company_query_list",
+            "purchase_contract_list"
+          ]
+        },
+        "entrypoint": "wecom",
+        "request_rounds": [
+          {
+            "adaptation": {
+              "applied": [
+                "reasoning_effort=medium"
+              ],
+              "conflicts": [],
+              "unsupported": []
+            },
+            "effective_budget": {
+              "max_model_calls": 2,
+              "max_recovery_calls": 0,
+              "max_tool_rounds": 1
+            },
+            "finish_reason": "tool_calls",
+            "generation": {
+              "max_tokens": 1024,
+              "model": "fa01-model",
+              "reasoning_effort": "medium",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.2
+            },
+            "roles": [
+              "system",
+              "user"
+            ],
+            "stream_incomplete": false,
+            "tool_call_ids": [],
+            "tool_choice": "auto",
+            "tool_names": [
+              "company_query_list",
+              "purchase_contract_list"
+            ],
+            "tool_result_refs": []
+          },
+          {
+            "adaptation": {
+              "applied": [
+                "reasoning_effort=medium"
+              ],
+              "conflicts": [],
+              "unsupported": []
+            },
+            "effective_budget": {
+              "max_model_calls": 2,
+              "max_recovery_calls": 0,
+              "max_tool_rounds": 1
+            },
+            "finish_reason": "stop",
+            "generation": {
+              "max_tokens": 1024,
+              "model": "fa01-model",
+              "reasoning_effort": "medium",
+              "stream": true,
+              "stream_options": {
+                "include_usage": true
+              },
+              "temperature": 0.2
+            },
+            "roles": [
+              "system",
+              "user",
+              "assistant",
+              "tool"
+            ],
+            "stream_incomplete": false,
+            "tool_call_ids": [
+              "<call_id>"
+            ],
+            "tool_choice": "none",
+            "tool_names": [],
+            "tool_result_refs": [
+              "<call_id>"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "executed": true,
+      "executed_call_ids": [
+        "fa01-<N>"
+      ],
+      "executed_tool_calls": [
+        {
+          "call_id": "fa01-<N>",
+          "error_code": null,
+          "name": "company_query_list",
+          "ok": true
+        }
+      ],
+      "executed_tools": 1,
+      "pending_tool_calls": [],
+      "reply": "当前仅有客户 ID：C42",
+      "run_status": "completed",
+      "state": "completed",
+      "stop_reason": "completed",
+      "succeeded": true,
+      "user_message": ""
+    },
+    "rpc_methods": [
+      "initialize",
+      "tools/list",
+      "initialize",
+      "tools/list",
+      "tools/call"
+    ]
+  }
+}

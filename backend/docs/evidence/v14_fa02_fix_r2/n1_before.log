@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "/opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/v14-fa02/scripts/probes/fa02_equivalence_probe.py", line 18, in <module>
+    from tests.baseline_v14.conftest import clean_harness, harness, run_channel, run_direct
+ModuleNotFoundError: No module named 'tests'
+
+exit=1

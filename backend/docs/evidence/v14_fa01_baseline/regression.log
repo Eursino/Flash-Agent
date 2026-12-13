@@ -1,0 +1,52 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0 -- /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/bin/python
+rootdir: /opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/v14-fa01
+configfile: pyproject.toml
+plugins: anyio-4.16.0, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 36 items
+
+tests/test_runtime_runner.py::test_direct_mode_is_exactly_one_call_without_tools PASSED [  2%]
+tests/test_runtime_runner.py::test_direct_mode_never_executes_tools_even_if_model_asks PASSED [  5%]
+tests/test_runtime_runner.py::test_fast_tool_single_batch_and_second_round_forbids_tools PASSED [  8%]
+tests/test_runtime_runner.py::test_fast_tool_plain_answer_uses_one_call PASSED [ 11%]
+tests/test_runtime_runner.py::test_fast_tool_model_requesting_tools_in_second_round_is_incomplete PASSED [ 13%]
+tests/test_runtime_runner.py::test_model_call_budget_exhaustion_returns_incomplete PASSED [ 16%]
+tests/test_runtime_runner.py::test_tool_round_budget_exhaustion_returns_incomplete PASSED [ 19%]
+tests/test_runtime_runner.py::test_fast_tool_cannot_exceed_two_calls_even_with_override PASSED [ 22%]
+tests/test_runtime_runner.py::test_provider_error_in_direct_mode_fails_without_retry PASSED [ 25%]
+tests/test_runtime_runner.py::test_complex_mode_uses_recovery_budget_for_transient_error PASSED [ 27%]
+tests/test_runtime_runner.py::test_fast_tool_default_recovery_budget_is_zero PASSED [ 30%]
+tests/test_runtime_runner.py::test_empty_response_uses_recovery_only_when_configured PASSED [ 33%]
+tests/test_runtime_runner.py::test_budget_never_exceeds_and_tracks_recovery_separately PASSED [ 36%]
+tests/test_runtime_runner.py::test_budget_release_only_when_request_not_sent PASSED [ 38%]
+tests/test_runtime_runner.py::test_mode_policy_clamps_overrides PASSED   [ 41%]
+tests/test_runtime_runner.py::test_tool_selector_excludes_unauthorized_from_schema PASSED [ 44%]
+tests/test_runtime_runner.py::test_tool_selector_respects_denied_task_scope_and_limit PASSED [ 47%]
+tests/test_runtime_runner.py::test_unauthorized_tool_is_not_in_request_and_not_executed PASSED [ 50%]
+tests/test_runtime_runner.py::test_trace_separates_first_token_and_first_visible_token PASSED [ 52%]
+tests/test_runtime_runner.py::test_trace_counts_match_actual_calls_and_rounds PASSED [ 55%]
+tests/test_runtime_runner.py::test_native_adapter_maps_completed_result PASSED [ 58%]
+tests/test_runtime_runner.py::test_native_adapter_maps_max_iterations_to_budget_exhausted PASSED [ 61%]
+tests/test_runtime_runner.py::test_native_adapter_marks_empty_content_incomplete PASSED [ 63%]
+tests/test_runtime_runner.py::test_factory_falls_back_to_flash_when_native_unavailable PASSED [ 66%]
+tests/test_runtime_runner.py::test_factory_can_run_native_when_adapter_injected PASSED [ 69%]
+tests/test_runtime_runner.py::test_real_nanobot_chain_runs_through_compat_layer PASSED [ 72%]
+tests/test_context_budget.py::test_context_budget_fits_window[16384] PASSED [ 75%]
+tests/test_context_budget.py::test_context_budget_fits_window[32768] PASSED [ 77%]
+tests/test_context_budget.py::test_32k_keeps_more_history_than_16k PASSED [ 80%]
+tests/test_context_budget.py::test_compression_threshold_folds_old_messages PASSED [ 83%]
+tests/test_context_budget.py::test_tool_result_truncation PASSED         [ 86%]
+tests/test_context_budget.py::test_invalid_budget_rejected PASSED        [ 88%]
+tests/test_context_budget.py::test_session_key_isolation_and_validation PASSED [ 91%]
+tests/test_context_budget.py::test_store_session_restore_and_reset PASSED [ 94%]
+tests/test_context_budget.py::test_reset_command_detection PASSED        [ 97%]
+tests/test_context_budget.py::test_estimator_is_conservative PASSED      [100%]
+
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 36 passed, 1 warning in 1.42s =========================

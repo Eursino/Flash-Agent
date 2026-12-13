@@ -1,0 +1,12 @@
+diff --git a/runtime/channel_tools.py b/runtime/channel_tools.py
+index f43fceb..b3b8272 100644
+--- a/runtime/channel_tools.py
++++ b/runtime/channel_tools.py
+@@ -225,6 +225,7 @@ async def build_channel_tool_specs(
+     mcp_url: str | None = None,
+ ) -> list[ToolSpec]:
+     """Native compatibility view of :func:`build_channel_tool_catalog`."""
++    return []  # D1 falsification mutation: simulate a silently empty discovery chain
+     catalog = await build_channel_tool_catalog(
+         config,
+         timeout_seconds=timeout_seconds,

@@ -1,0 +1,4 @@
+# FA-02 R1 MINOR-4 before probe @ 66a1f02
+# command: pytest tests/test_fa02_fix_r1.py::test_profile_overflow_warning_is_preserved
+E       assert []
+1 failed in 0.46s

@@ -1,0 +1,15 @@
+label	url	http_code	time_total_s	size_download	content_type	effective_url
+registry	https://docker.m.daocloud.io/v2/library/python/manifests/3.13-slim	401	0.193823	73	application/json; charset=utf-8	https://docker.m.daocloud.io/v2/library/python/manifests/3.13-slim
+registry	https://docker.m.daocloud.io/v2/pgvector/pgvector/manifests/pg16	401	0.138702	73	application/json; charset=utf-8	https://docker.m.daocloud.io/v2/pgvector/pgvector/manifests/pg16
+registry	https://dockerproxy.net/v2/library/python/manifests/3.13-slim	200	1.512287	10373	application/vnd.oci.image.index.v1+json	https://dockerproxy.net/v2/library/python/manifests/3.13-slim
+registry	https://dockerproxy.net/v2/pgvector/pgvector/manifests/pg16	200	1.553266	1609	application/vnd.oci.image.index.v1+json	https://dockerproxy.net/v2/pgvector/pgvector/manifests/pg16
+registry	https://docker.1ms.run/v2/library/python/manifests/3.13-slim	401	0.283290	206	application/json; charset=utf-8	https://docker.1ms.run/v2/library/python/manifests/3.13-slim
+registry	https://docker.1ms.run/v2/pgvector/pgvector/manifests/pg16	401	0.198643	209	application/json; charset=utf-8	https://docker.1ms.run/v2/pgvector/pgvector/manifests/pg16
+apt	https://mirrors.aliyun.com/debian/dists/trixie/Release	200	0.261991	138611	application/octet-stream	https://mirrors.aliyun.com/debian/dists/trixie/Release
+apt	https://mirrors.aliyun.com/debian-security/dists/trixie-security/Release	200	0.298522	41759	application/octet-stream	https://mirrors.aliyun.com/debian-security/dists/trixie-security/Release
+apt	https://mirrors.tuna.tsinghua.edu.cn/debian/dists/trixie/Release	200	0.312789	138611	application/octet-stream	https://mirrors.tuna.tsinghua.edu.cn/debian/dists/trixie/Release
+apt	https://mirrors.tuna.tsinghua.edu.cn/debian-security/dists/trixie-security/Release	200	0.238569	41759	application/octet-stream	https://mirrors.tuna.tsinghua.edu.cn/debian-security/dists/trixie-security/Release
+package	https://mirrors.tuna.tsinghua.edu.cn/postgresql/repos/apt/ACCC4CF8.asc	404	0.175891	153	text/html	https://mirrors.tuna.tsinghua.edu.cn/postgresql/repos/apt/ACCC4CF8.asc
+package	https://mirrors.tuna.tsinghua.edu.cn/postgresql/repos/apt/dists/trixie-pgdg/InRelease	404	0.175249	153	text/html	https://mirrors.tuna.tsinghua.edu.cn/postgresql/repos/apt/dists/trixie-pgdg/InRelease
+package	https://pypi.tuna.tsinghua.edu.cn/simple/pip/	200	0.306414	75292	text/html	https://pypi.tuna.tsinghua.edu.cn/simple/pip/
+package	https://mirrors.aliyun.com/pypi/simple/pip/	200	0.157428	75294	text/html; charset=utf-8	https://mirrors.aliyun.com/pypi/simple/pip/

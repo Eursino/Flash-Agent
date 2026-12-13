@@ -213,7 +213,8 @@ class OpenAICompatibleProvider:
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
         tool_calls: dict[int, dict[str, Any]] = {}
-        finish_reason = "stop"
+        finish_reason: str | None = None
+        protocol_done = False
         usage = Usage()
         ttft_ms: int | None = None
 
@@ -228,6 +229,7 @@ class OpenAICompatibleProvider:
                     continue
                 payload = line[len("data:"):].strip()
                 if payload == "[DONE]":
+                    protocol_done = True
                     break
                 try:
                     chunk = json.loads(payload)
@@ -289,6 +291,7 @@ class OpenAICompatibleProvider:
             reasoning_content="".join(reasoning_parts) or None,
             tool_calls=parsed_calls,
             finish_reason=finish_reason,
+            stream_incomplete=finish_reason is None and not protocol_done,
             usage=usage,
             ttft_ms=ttft_ms,
             model=request.model or self.model,
@@ -312,7 +315,7 @@ class OpenAICompatibleProvider:
             content=message.get("content"),
             reasoning_content=message.get("reasoning_content"),
             tool_calls=[call for call in calls if call.name],
-            finish_reason=choices[0].get("finish_reason") or "stop",
+            finish_reason=choices[0].get("finish_reason"),
             usage=_parse_usage(data.get("usage") or {}),
             ttft_ms=int((time.monotonic() - started) * 1000),
             model=data.get("model", self.model),

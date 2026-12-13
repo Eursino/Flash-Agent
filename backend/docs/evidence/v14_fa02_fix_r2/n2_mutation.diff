@@ -1,0 +1,12 @@
+diff --git a/runtime/channels/runner_result.py b/runtime/channels/runner_result.py
+index 5ebafd5..df12911 100644
+--- a/runtime/channels/runner_result.py
++++ b/runtime/channels/runner_result.py
+@@ -260,6 +260,7 @@ class ChannelRunResult:
+             "executed_tool_calls": [dict(item) for item in self.executed_tool_calls],
+         }
+         if self.conversation is not None:
++            payload["executed_tools"] += 1
+             payload["conversation"] = _redacted_conversation(self.conversation)
+         return payload
+ 

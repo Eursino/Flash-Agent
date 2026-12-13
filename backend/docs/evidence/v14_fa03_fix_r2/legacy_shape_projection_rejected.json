@@ -1,0 +1,50 @@
+{
+  "after_leaf_count": 22,
+  "after_raw_sha256": "b56301fd737837355db6826868eef4b1beed4c6986e14bc1056e21263932cd90",
+  "after_top_level_key_count": 19,
+  "after_without_timing_sha256": "b56301fd737837355db6826868eef4b1beed4c6986e14bc1056e21263932cd90",
+  "before_leaf_count": 22,
+  "before_raw_sha256": "b56301fd737837355db6826868eef4b1beed4c6986e14bc1056e21263932cd90",
+  "before_top_level_key_count": 19,
+  "before_without_timing_sha256": "b56301fd737837355db6826868eef4b1beed4c6986e14bc1056e21263932cd90",
+  "comparison_scope": "complete result dict; exact timing leaves excluded from equality",
+  "equal": false,
+  "hard_diff_count": 0,
+  "hard_diffs": [],
+  "missing_timing_leaves": [
+    "elapsed_ms",
+    "total_ms",
+    "ttft_ms",
+    "ttfv_ms"
+  ],
+  "only_in_after": [],
+  "only_in_before": [],
+  "only_top_level_in_after": [],
+  "only_top_level_in_before": [],
+  "timing_diff_count": 0,
+  "timing_diffs": [],
+  "timing_leaf_paths_excluded": [
+    "elapsed_ms",
+    "total_ms",
+    "ttft_ms",
+    "ttfv_ms"
+  ],
+  "timing_leaf_presence": {
+    "elapsed_ms": {
+      "after": false,
+      "before": false
+    },
+    "total_ms": {
+      "after": false,
+      "before": false
+    },
+    "ttft_ms": {
+      "after": false,
+      "before": false
+    },
+    "ttfv_ms": {
+      "after": false,
+      "before": false
+    }
+  }
+}

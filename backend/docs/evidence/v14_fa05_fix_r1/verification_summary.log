@@ -1,0 +1,67 @@
+{
+  "focused": {
+    "tests": 31,
+    "passed": 31,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "skip_reasons": [],
+    "duration_seconds": 19.16
+  },
+  "fa01_fa04": {
+    "tests": 123,
+    "passed": 123,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "skip_reasons": [],
+    "duration_seconds": 31.63
+  },
+  "preset_cases": {
+    "tests": 48,
+    "passed": 48,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "skip_reasons": [],
+    "duration_seconds": 32.42
+  },
+  "targeted": {
+    "tests": 229,
+    "passed": 229,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "skip_reasons": [],
+    "duration_seconds": 53.93
+  },
+  "postgres_matrix": {
+    "tests": 2899,
+    "passed": 2891,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 8,
+    "skip_reasons": [
+      "64 位平台上 c_long/c_ulong 读数一致，无法复现符号位问题",
+      "PG 升级/回滚链路需要 pg_dump/pg_restore（FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN）",
+      "PG 矩阵无 pg_dump/pg_restore 客户端（可用 FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN 配命令前缀，见 docs/evidence/v11_w3_5/README.md）",
+      "pg 客户端工具不可用（FileNotFoundError）"
+    ],
+    "duration_seconds": 1403.07
+  },
+  "matrix_delta": {
+    "added": [
+      "tests.test_fa05_contract::test_unknown_business_enums_pass_through_without_reclassification",
+      "tests.test_fa05_reconciliation::test_cancelled_production_execution_checks_records_without_retry",
+      "tests.test_fa05_reconciliation::test_production_entry_reads_approval_ledger_in_channel_directory",
+      "tests.test_fa05_reconciliation::test_production_entry_reads_effect_ledger_from_runtime_store_root",
+      "tests.test_fa05_runtime::test_positive_preset_business_failure_has_explicit_failure_reason",
+      "tests.test_fa05_runtime::test_t07_successful_receipts_with_wrong_customer_argument_are_failed"
+    ],
+    "removed": [],
+    "renamed": {
+      "tests.test_fa05_runtime::test_t07_wrong_customer_id_is_failed": "tests.test_fa05_runtime::test_t07_wrong_id_tool_error_is_failed"
+    }
+  },
+  "verdict": "PASS"
+}

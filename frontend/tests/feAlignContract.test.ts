@@ -156,7 +156,7 @@ function inputOf(testId: string): HTMLInputElement {
 
 const ADMIN_PERMS: Permission[] = ['audit:read', 'channels:read', 'channels:write']
 const APPROVALS_PATH = '/channels/chan-wecom/approvals'
-const TARGET_MD5 = '9dd557e32ef5cece35080c45bb331577' // v1.3.5/conversation-approval @da61ce5（t_8f643fc8 同步，原 42d6b6df）
+const TARGET_MD5 = '724f75dd4151b79c39a462e064b8e5e0' // v1.4/fa03-equiv-l4 execution_profile（FE 卡消费）
 
 // initDb 幂等（不重置）：快照 + 原位恢复，保证每个用例从种子态出发
 let approvalsSnapshot: MockChannelApproval[] = []

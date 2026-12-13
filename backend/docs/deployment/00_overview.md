@@ -66,7 +66,7 @@
 | 组件 | 镜像（compose 服务名） | 容器端口 | 职责 | 代码入口 |
 |---|---|---|---|---|
 | Console | `flash-agent-console` | 8000 | 管理面 API、PostgreSQL 访问（psycopg）、WSS 控制面、审计、备份 | `console/main.py` |
-| PostgreSQL | `pgvector/pgvector:pg16`（compose 服务 `postgres`） | 5432 | 唯一数据库（数据在 `postgres-data` 卷；备份产物在 console-data） | `deploy/postgres/initdb/01_extensions.sql` |
+| PostgreSQL | `dockerproxy.net/pgvector/pgvector:pg16`（compose 服务 `postgres`，`FA_PG_IMAGE` 可覆盖） | 5432 | 唯一数据库（数据在 `postgres-data` 卷；备份产物在 console-data） | `deploy/postgres/initdb/01_extensions.sql` |
 | Mock LLM | 复用 Console 镜像 | 8090 | OpenAI 兼容假模型（text/tool/rogue/error/timeout 场景） | `mocks/mock_llm.py` |
 | Mock MCP | 复用 Console 镜像 | 8091 | MCP 假服务（只读 + 写工具、审批校验） | `mocks/mock_mcp.py` |
 | Runtime | `flash-agent-runtime` | 8080 | flash 执行内核、本地 Session、控制客户端 | `runtime/service.py` |

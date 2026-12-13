@@ -1,0 +1,2 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'eslint' src/mocks/handlers/ops.ts

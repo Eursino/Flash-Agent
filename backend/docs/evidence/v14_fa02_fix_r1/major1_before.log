@@ -1,0 +1,6 @@
+# FA-02 R1 MAJOR-1 before probe @ 66a1f02
+# command: .venv/bin/python -m pytest -o addopts="" -q tests/test_fa02_fix_r1.py
+FF
+E       AssertionError: assert [] == ['lookup']
+E       TypeError: argument of type 'ToolSpec' is not iterable
+2 failed in 0.42s

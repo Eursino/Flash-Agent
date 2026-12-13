@@ -1,0 +1,40 @@
+BASELINE_SHA256=d8fb55d0caef206369c9bd86f6591b08416552147fe8ea91b0f6fbcd5466cf66
+TARGETS=tests/tokenUnitsGolden.test.ts tests/secretReferrers.test.ts
+
+[baseline] rc=0 Tests=123 passed (123) failed=0
+
+[M-D2a] token 族 code 回退 INVALID_PROVIDER_OPTION→VALIDATION_ERROR（helper 分派分支）
+  mutated_sha256=aa166d3c08c42ef4fb88e3dc16c3413bd35346ba42d7bab2aabfaa82f47f1f78
+  rc=1 Tests=3 failed | 120 passed (123)
+  CAUGHT=True failed_titles(6):
+    - tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > 非法单位 400 INVALID_PROVIDER_OPTION + 单条中文文案（1G/²/超大值） 19ms
+    - tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：越界（max_tokens 超上限，合法整数）→ 400 INVALID_PROVIDER_OPTION 12ms
+    - tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：PATCH token 族同样 → 400 INVALID_PROVIDER_OPTION 24ms
+    - tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > 非法单位 400 INVALID_PROVIDER_OPTION + 单条中文文案（1G/²/超大值）
+    - tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：越界（max_tokens 超上限，合法整数）→ 400 INVALID_PROVIDER_OPTION
+    - tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：PATCH token 族同样 → 400 INVALID_PROVIDER_OPTION
+  RESTORED_IDENTICAL=True
+  post_restore: rc=0 Tests=123 passed (123)
+
+[M-D2b] POST /secret-bindings 404 SECRET_NOT_FOUND → 400 VALIDATION_ERROR（回退）
+  mutated_sha256=85b812d79ef354034c8d8c17d48b26fe5681efa951331cbfd04b0c5f7ae6b9e2
+  rc=1 Tests=1 failed | 122 passed (123)
+  CAUGHT=True failed_titles(2):
+    - tests/secretReferrers.test.ts > D2-INFO-2 POST /secret-bindings —— 绑定目标密钥不存在 > 未知 secret_id → 404 SECRET_NOT_FOUND（实机口径，非 400 VALIDATION_ERROR） 19ms
+    - tests/secretReferrers.test.ts > D2-INFO-2 POST /secret-bindings —— 绑定目标密钥不存在 > 未知 secret_id → 404 SECRET_NOT_FOUND（实机口径，非 400 VALIDATION_ERROR）
+  RESTORED_IDENTICAL=True
+  post_restore: rc=0 Tests=123 passed (123)
+
+[M-D2c] 一刀切（所有表单错误都映射 INVALID_PROVIDER_OPTION）——非 token 族守卫须红
+  mutated_sha256=51eb035c7e40cb8b612c866e189953be2d5817ccf6100e2d7b44b08c0a06e02c
+  rc=1 Tests=2 failed | 121 passed (123)
+  CAUGHT=True failed_titles(4):
+    - tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：非 token 族（name 为空）→ 仍 400 VALIDATION_ERROR（按实机分派，非一刀切） 17ms
+    - tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：token + 非 token 混合 → VALIDATION_ERROR（Pydantic 先于服务层） 11ms
+    - tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：非 token 族（name 为空）→ 仍 400 VALIDATION_ERROR（按实机分派，非一刀切）
+    - tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：token + 非 token 混合 → VALIDATION_ERROR（Pydantic 先于服务层）
+  RESTORED_IDENTICAL=True
+  post_restore: rc=0 Tests=123 passed (123)
+
+FINAL_SHA256=d8fb55d0caef206369c9bd86f6591b08416552147fe8ea91b0f6fbcd5466cf66
+FINAL_IDENTICAL=True

@@ -1,0 +1,4 @@
+# FA-02 R1 MINOR-5 before probe @ 66a1f02
+# command: pytest tests/test_fa02_fix_r1.py::test_nested_secrets_are_removed_from_snapshot_without_mutating_input
+E       assert 'nested-secret-value' not in '{"api_key_ref": "nested-secret-value", ...}'
+1 failed in 0.46s

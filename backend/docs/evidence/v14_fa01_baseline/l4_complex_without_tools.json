@@ -1,0 +1,45 @@
+{
+  "case": "l4_complex_without_tools",
+  "baseline": "f0f220a",
+  "rounds": [
+    {
+      "round": 1,
+      "tools_count": 0,
+      "tool_choice": "none",
+      "roles": [
+        "user"
+      ],
+      "tool_calls": [],
+      "tool_call_arguments": [],
+      "tool_messages": [],
+      "finish_reason": "stop",
+      "reasoning_bytes": 14,
+      "effective_budget": {
+        "model_calls": 6,
+        "tool_rounds": 4
+      },
+      "profile_marker_present": false,
+      "vendor_reasoning_patch_present": false,
+      "reasoning_effort_present": false
+    }
+  ],
+  "mcp_methods": [],
+  "erp_calls": [],
+  "result": {
+    "answer_matches_receipt": false,
+    "succeeded": null,
+    "state": "completed",
+    "final_content": null,
+    "mode": null,
+    "run_status": null,
+    "passed": true,
+    "budget": {
+      "model_calls": 6,
+      "tool_rounds": 4
+    },
+    "model_calls": 1,
+    "tool_rounds": 0,
+    "stop_reason": "completed",
+    "tool_results": []
+  }
+}

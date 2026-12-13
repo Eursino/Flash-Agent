@@ -20,7 +20,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setupServer } from 'msw/node'
-import { ApiError, apiPost } from '@/api/client'
+import { ApiError, apiPatch, apiPost } from '@/api/client'
 import { authHandlers } from '@/mocks/handlers/auth'
 import { resourceHandlers } from '@/mocks/handlers/resources'
 import { configHandlers } from '@/mocks/handlers/config'
@@ -257,7 +257,7 @@ describe('mock preset 落库归一 ≡ validate_provider_options::_token_limit�
     expect(preset2.options.max_tokens).toBe(393216)
   })
 
-  it('非法单位 422 + 单条中文文案（1G/²/超大值）', async () => {
+  it('非法单位 400 INVALID_PROVIDER_OPTION + 单条中文文案（1G/²/超大值）', async () => {
     for (const [i, v] of ['1G', '²', '9007199254740992k'].entries()) {
       let err: ApiError | null = null
       try {
@@ -266,12 +266,74 @@ describe('mock preset 落库归一 ≡ validate_provider_options::_token_limit�
         err = e as ApiError
       }
       expect(err).toBeInstanceOf(ApiError)
-      expect(err?.status).toBe(422)
-      expect(err?.code).toBe('VALIDATION_ERROR')
+      expect(err?.status).toBe(400)
+      // D2-MINOR-1（t_da705439）：token 单位/越界族按后端实机走 INVALID_PROVIDER_OPTION
+      // （resource_service.py::_token_limit :448 解析失败 / :452-455 越界），非 VALIDATION_ERROR。
+      expect(err?.code).toBe('INVALID_PROVIDER_OPTION')
       expect(String(err?.details.max_tokens)).toContain(
         v === '9007199254740992k' ? TOO_LARGE_MSG : INVALID_MSG,
       )
     }
+  })
+
+  // D2-MINOR-1 守卫：以下 4 条锁定「按实机分派」——
+  //  token 族（POST/PATCH）= INVALID_PROVIDER_OPTION；非 token 族（name 等 Pydantic 字段）
+  //  仍 = VALIDATION_ERROR；混合输入按 Pydantic 先行取 VALIDATION_ERROR。
+  //  code 回退变异（INVALID_PROVIDER_OPTION→VALIDATION_ERROR，或一刀切全映射）必须使对应用例红。
+  it('D2-MINOR-1：越界（max_tokens 超上限，合法整数）→ 400 INVALID_PROVIDER_OPTION', async () => {
+    let err: ApiError | null = null
+    try {
+      await apiPost('/provider-presets', body({ context_window_tokens: '1M', max_tokens: 400000 }, 'unit-range-probe'))
+    } catch (e) {
+      err = e as ApiError
+    }
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err?.status).toBe(400)
+    expect(err?.code).toBe('INVALID_PROVIDER_OPTION')
+    expect(String(err?.details.max_tokens)).toContain('必须在')
+  })
+
+  it('D2-MINOR-1：PATCH token 族同样 → 400 INVALID_PROVIDER_OPTION', async () => {
+    const created = await apiPost<{ id: string }>(
+      '/provider-presets', body({ context_window_tokens: '1M', max_tokens: 1024 }, 'unit-patch-probe'),
+    )
+    let err: ApiError | null = null
+    try {
+      await apiPatch(`/provider-presets/${created.id}`, { options: { max_tokens: '1G' } })
+    } catch (e) {
+      err = e as ApiError
+    }
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err?.status).toBe(400)
+    expect(err?.code).toBe('INVALID_PROVIDER_OPTION')
+    expect(String(err?.details.max_tokens)).toContain(INVALID_MSG)
+  })
+
+  it('D2-MINOR-1：非 token 族（name 为空）→ 仍 400 VALIDATION_ERROR（按实机分派，非一刀切）', async () => {
+    let err: ApiError | null = null
+    try {
+      await apiPost('/provider-presets', body({ context_window_tokens: '1M', max_tokens: 1024 }, ''))
+    } catch (e) {
+      err = e as ApiError
+    }
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err?.status).toBe(400)
+    expect(err?.code).toBe('VALIDATION_ERROR')
+    expect(String(err?.details.name)).toContain('预设名称不能为空')
+  })
+
+  it('D2-MINOR-1：token + 非 token 混合 → VALIDATION_ERROR（Pydantic 先于服务层）', async () => {
+    let err: ApiError | null = null
+    try {
+      await apiPost('/provider-presets', body({ context_window_tokens: '1M', max_tokens: '1G' }, ''))
+    } catch (e) {
+      err = e as ApiError
+    }
+    expect(err).toBeInstanceOf(ApiError)
+    expect(err?.status).toBe(400)
+    expect(err?.code).toBe('VALIDATION_ERROR')
+    expect(String(err?.details.max_tokens)).toContain(INVALID_MSG)
+    expect(String(err?.details.name)).toContain('预设名称不能为空')
   })
 
   it('env 收紧时 mock 默认值跟随（output=512：缺省 max_tokens 落库 512）', async () => {

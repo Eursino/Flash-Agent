@@ -147,17 +147,17 @@ describe('标签 CRUD：真实 MSW handlers × 真实 API 客户端', () => {
     expect(after.tags).toEqual(before.tags)
   })
 
-  it('PUT 21 个 → 422（pydantic max_length=20 先于规范化）；非数组 → 422 同形', async () => {
-    // 后端 RuntimeTagsUpdate.tags 有 max_length=20：pydantic 层先拒（422），
-    // _normalize_tags 的 TOO_MANY_TAGS 是纵深防御（见上方单元用例）。
+  it('PUT 21 个 → 400（pydantic max_length=20 先于规范化）；非数组 → 400 同形', async () => {
+    // 后端 RuntimeTagsUpdate.tags 有 max_length=20：pydantic 层先拒，实机由 errors.py:151-161
+    // 统一映射 400 VALIDATION_ERROR（非 422）；_normalize_tags 的 TOO_MANY_TAGS 是纵深防御（见上方单元用例）。
     const many = Array.from({ length: 21 }, (_, i) => `t${i}`)
     await expect(runtimeTagsApi.replace('rt-fin-01', many)).rejects.toMatchObject({
-      status: 422,
+      status: 400,
       code: 'VALIDATION_ERROR',
     })
     await expect(
       apiPut('/runtimes/rt-fin-01/tags', { tags: 'not-a-list' }),
-    ).rejects.toMatchObject({ status: 422 })
+    ).rejects.toMatchObject({ status: 400 })
   })
 
   it('PUT 空数组 = 清空（契约语义）', async () => {

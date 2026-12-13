@@ -15,7 +15,7 @@ import logging
 import os
 from collections.abc import Iterable, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -38,6 +38,17 @@ from runtime.approvals import (
     verify_approval_credential,
 )
 from runtime.comparison import Comparison, ComparisonError, compare_engines, normalize_engines
+from runtime.conversation_builder import (
+    RecordingProvider,
+    build_run_request,
+    config_snapshot_id,
+    context_budget_with_prompt,
+    fit_conversation_context,
+    merge_session_messages,
+    profile_summary,
+    snapshot_configuration,
+    tool_catalog_summary,
+)
 from runtime.confirmations import (
     ACTION_COMPARE_REAL_WRITE,
     ConfirmationError,
@@ -84,6 +95,7 @@ from runtime.media_context import (
     prepare_model_input,
     resolve_workspace_root,
 )
+from runtime.modes import resolve_policy
 from runtime.provider import OpenAICompatibleProvider
 from runtime.provider_credentials import (
     SOURCE_NONE,
@@ -114,6 +126,7 @@ from shared.protocols.providers import (
 )
 from shared.protocols.runner_policy import visible_tools_limit
 from shared.protocols.tool_audit import TOOL_AUDIT_CAPABILITY
+from shared.protocols.tests import RUNTIME_EQUIVALENT_CAPABILITY
 
 logger = logging.getLogger("flashagent.runtime.service")
 
@@ -155,7 +168,7 @@ class ExecuteRequest(BaseModel):
     messages: list[dict[str, Any]] = Field(min_length=1, max_length=200)
     mode: ExecutionMode = ExecutionMode.FAST_TOOL
     tools: list[dict[str, Any]] = Field(default_factory=list, max_length=64)
-    max_model_calls: int | None = Field(default=None, ge=1, le=64)
+    max_model_calls: int | None = Field(default=None, ge=0, le=64)
     max_tool_rounds: int | None = Field(default=None, ge=0, le=16)
     session_key: str = Field(default="", max_length=128)
     timeout_seconds: float = Field(default=60.0, gt=0, le=600)
@@ -190,6 +203,8 @@ class ExecuteRequest(BaseModel):
     # t_fd917460：通道入站附件（图片/文件/语音/视频）。只接受**工作区相对路径**，
     # 在 ``_execute`` 里按工作区 realpath 白名单校验（防任意文件读取）。
     attachments: list[dict[str, Any]] = Field(default_factory=list, max_length=10)
+    # FA-05: optional software-checked business assertion; never inferred from keywords.
+    business_assertion: dict[str, Any] | None = None
 
 
 class CompareRequest(ExecuteRequest):
@@ -341,20 +356,7 @@ def _budget_with_system_prompt(budget: ContextBudget, system_prompt: str | None)
     system 预算；只有当窗口连「Profile + 最小历史 + 工具 + 输出」都放不下时才回落默认预算
     （由 ``fit_context`` 截断并在 ``stats.system_prompt_truncated`` 如实标记）。
     """
-    if not system_prompt:
-        return budget
-    need = estimate_tokens(system_prompt)
-    if need <= budget.system_prompt_tokens:
-        return budget
-    fixed = need + budget.tool_schema_tokens + budget.output_reserve + budget.min_history_tokens
-    if fixed >= budget.total_tokens:
-        logger.warning(
-            "system_prompt (%d chars ≈ %d tokens) 超出上下文窗口 %d 的剩余空间，"
-            "将按默认预算截断；请精简 Profile 或提高 context_window",
-            len(system_prompt), need, budget.total_tokens,
-        )
-        return budget
-    return replace(budget, system_prompt_tokens=need)
+    return context_budget_with_prompt(budget, system_prompt)
 
 
 def _approved_call_digests(calls: Iterable[Any]) -> dict[str, str]:
@@ -598,6 +600,46 @@ async def prepare_media_input(
     return outcome
 
 
+def build_local_tools(
+    config: dict[str, Any] | None,
+    *,
+    runtime_store: RuntimeStateStore,
+    tool_audit_writer: ToolAuditWriter | None = None,
+    audit_context: dict[str, Any] | None = None,
+) -> list[LocalTool]:
+    """Build the app-bound local tool set shared by channel and equivalent L4 paths."""
+    tools = list(registered_tools(config))
+    names = {tool.name for tool in tools}
+    audit_kwargs: dict[str, Any] = {}
+    if audit_context is not None and tool_audit_writer is not None:
+        audit_kwargs["audit_sink"] = tool_audit_writer.record
+        audit_kwargs["audit_context"] = lambda: audit_context
+    local_exec_tool = LocalTool(
+        name=LOCAL_EXEC_TOOL_NAME,
+        handler=make_local_exec_handler(
+            config_provider=runtime_store.effective_config,
+            workspace_root_provider=runtime_store.workspace_root,
+            **audit_kwargs,
+        ),
+        description=LOCAL_EXEC_DESCRIPTION,
+        parameters=LOCAL_EXEC_PARAMETERS,
+        read_only=False,
+        risk_level=RISK_PRIVILEGED,
+        enabled_for=local_exec_enabled,
+    )
+    if local_exec_tool.is_enabled(config) and local_exec_tool.name not in names:
+        tools.append(local_exec_tool)
+        names.add(local_exec_tool.name)
+    for http_tool in build_http_tools(
+        config_provider=runtime_store.effective_config, **audit_kwargs
+    ):
+        if http_tool.name in names or not http_tool.is_enabled(config):
+            continue
+        tools.append(http_tool)
+        names.add(http_tool.name)
+    return tools
+
+
 def create_app(
     *,
     store: RuntimeStateStore | None = None,
@@ -684,80 +726,18 @@ def create_app(
         else None
     )
 
-    # t_a7e0a397：内置本地执行工具（privileged，每次人工审批）。
-    # 手工建 ``LocalTool`` 而不用全局注册表：同一个进程里可能有多个 app（Console 测试/
-    # 多个 Runtime 夹具），全局注册会被后建 app 的配置/工作区覆盖，导致执行到别人的
-    # 工作区 —— 这里按 app 绑定自己的 ``runtime_store``。
-    local_exec_tool = LocalTool(
-        name=LOCAL_EXEC_TOOL_NAME,
-        handler=make_local_exec_handler(
-            config_provider=runtime_store.effective_config,
-            workspace_root_provider=runtime_store.workspace_root,
-        ),
-        description=LOCAL_EXEC_DESCRIPTION,
-        parameters=LOCAL_EXEC_PARAMETERS,
-        read_only=False,
-        risk_level=RISK_PRIVILEGED,
-        enabled_for=local_exec_enabled,
-    )
-
     def _local_tools(
         config: dict[str, Any] | None,
         *,
         audit_context: dict[str, Any] | None = None,
     ) -> list[LocalTool]:
-        """本 app 的内置工具（含配置开关过滤）：local_exec + HTTP 读写两工具。
-
-        同名时以全局注册表为准（扩展点/测试可以注册同名工具覆盖内置实现），
-        生产路径注册表为空，因此总是使用本 app 的实现。
-
-        v1.2 F2（W1-2）：``http_request``（GET/HEAD，``read_only``）与
-        ``http_request_write``（写方法，``privileged``，默认不下发）在这里装配。
-        **每次调用都新建一份工具集** —— 这就是「每次 run 的出网预算重置」：
-        ``HttpCallBudget`` 随工具实例创建、随 run 结束丢弃，不会把上一次任务的
-        调用数带到下一次；写工具还要 ``tools.http_request.allow_write=true``
-        才会通过 ``is_enabled``（未开启 → 既不下发 Schema 也不进执行器）。
-
-        v1.2 F2（W1-4）：``audit_context``（runtime_id/session_key/approval_id）随
-        工具实例绑定，HTTP 工具每次调用都会往 ``tool_audit_writer`` 记一条审计。
-        """
-        tools = list(registered_tools(config))
-        names = {tool.name for tool in tools}
-        audit_kwargs: dict[str, Any] = {}
-        if audit_context is not None:
-            audit_kwargs["audit_sink"] = tool_audit_writer.record
-            audit_kwargs["audit_context"] = lambda: audit_context
-        if local_exec_tool.is_enabled(config) and local_exec_tool.name not in names:
-            if audit_kwargs:
-                # t_ad5ccbad：每次 run 新建一份带审计上下文的 local_exec —— 命令 /
-                # workdir / 退出码 / 输出摘要（脱敏）与 ``auto_approved`` 标记随
-                # 本次执行落 TOOL_AUDIT；免审批与否都不影响这条审计。
-                tools.append(
-                    LocalTool(
-                        name=LOCAL_EXEC_TOOL_NAME,
-                        handler=make_local_exec_handler(
-                            config_provider=runtime_store.effective_config,
-                            workspace_root_provider=runtime_store.workspace_root,
-                            **audit_kwargs,
-                        ),
-                        description=LOCAL_EXEC_DESCRIPTION,
-                        parameters=LOCAL_EXEC_PARAMETERS,
-                        read_only=False,
-                        risk_level=RISK_PRIVILEGED,
-                        enabled_for=local_exec_enabled,
-                    )
-                )
-            else:
-                tools.append(local_exec_tool)
-            names.add(local_exec_tool.name)
-        for http_tool in build_http_tools(
-            config_provider=runtime_store.effective_config, **audit_kwargs
-        ):
-            if http_tool.name in names or not http_tool.is_enabled(config):
-                continue
-            tools.append(http_tool)
-            names.add(http_tool.name)
-        return tools
+        """本 app 的内置工具（含配置开关过滤）：local_exec + HTTP 读写两工具。"""
+        return build_local_tools(
+            config,
+            runtime_store=runtime_store,
+            tool_audit_writer=tool_audit_writer,
+            audit_context=audit_context,
+        )
 
     def _capabilities() -> list[str]:
         if control_client is not None:
@@ -771,6 +751,7 @@ def create_app(
                 "fast_runner",
                 HTTP_TOOL_CAPABILITY,
                 TOOL_AUDIT_CAPABILITY,
+                RUNTIME_EQUIVALENT_CAPABILITY,
             ]
         base = [item for item in base if item not in CHANNEL_CAPABILITIES]
         # v1.2 F2（W1-3）：``tools.http_request`` 的 Schema 与工具在**同一份代码**里，
@@ -784,6 +765,10 @@ def create_app(
         # 避免运维整体替换 ``capabilities`` 后 Console 侧看不到中心化审计。
         if TOOL_AUDIT_CAPABILITY not in base:
             base.append(TOOL_AUDIT_CAPABILITY)
+        # FA-03：能力声明是 Console 拒绝旧 Runtime 的唯一可靠判据；自定义
+        # capabilities 清单也必须显式补齐，禁止靠停滞的版本号推断。
+        if RUNTIME_EQUIVALENT_CAPABILITY not in base:
+            base.append(RUNTIME_EQUIVALENT_CAPABILITY)
         return base + (list(CHANNEL_CAPABILITIES) if channel_manager is not None else [])
 
     if control_client is not None:
@@ -1161,6 +1146,10 @@ def create_app(
         #: BLOCKER-1：没有可信只读证据（或证据冲突）的工具名 —— dry_run_summary 里
         #: 必须显式列出，避免"真实执行了却没有任何证据"被悄悄掩盖。
         unverified_tools: frozenset[str] = frozenset()
+        #: FA-02：本次冻结配置与 Provider 适配后的逐轮脱敏观察（不包含正文/随机 ID）。
+        conversation_snapshot: dict[str, Any] = field(default_factory=dict)
+        request_rounds: list[dict[str, Any]] = field(default_factory=list)
+        entrypoint: str = "execute"
 
         async def aclose(self) -> None:
             await self.provider.aclose()
@@ -1168,7 +1157,8 @@ def create_app(
                 await self.mcp_client.aclose()
 
     async def _prepare(
-        payload: ExecuteRequest, *, trusted_write_authorization: bool = False
+        payload: ExecuteRequest, *, trusted_write_authorization: bool = False,
+        entrypoint: str = "execute",
     ) -> _ExecutionEnv:
         """构造一次执行所需的运行期对象（``/v1/execute`` / ``/v1/compare`` / 通道共用）。
 
@@ -1229,6 +1219,11 @@ def create_app(
         # 整体免审批：仅服务端上下文（通道显式关闭审批）或 Dry Run（见各处 `or payload.dry_run`）。
         overall_write_authorization = bool(trusted_write_authorization)
         config = runtime_store.effective_config() or {}
+        applied_entry = runtime_store.applied or {}
+        config_version_id = (
+            applied_entry.get("version_id") if applied_entry.get("body") == config
+            else runtime_store.last_good_version_id()
+        )
         provider_conf = config.get("provider") or {}
         # Provider 的实际端点/模型与 system_prompt 里的自述行同源（换模型只改配置）。
         identity = resolve_provider_identity(provider_conf)
@@ -1283,6 +1278,7 @@ def create_app(
             reasoning_effort=adapter.reasoning_effort,
             extra_params=adapter.extra_params,
         )
+        recording_provider = RecordingProvider(provider)
         # 工具 Schema：请求体条目按**严格布尔 + fail-closed** 判级（无声明 → privileged）。
         specs = [
             spec
@@ -1358,9 +1354,8 @@ def create_app(
                 messages = [messages[-1]]
             else:
                 history = runtime_store.session_messages(payload.session_key)
-                # MINOR-01：重试上下文里同一指令只能出现一次（详见函数文档）
-                history = drop_trailing_duplicate_user_instruction(history, messages[-1])
-                messages = history + messages[-1:]
+                history = merge_session_messages(messages, history)
+                messages = history
         # Context Budget 16K/32K（ME-006）
         # t_f9c88ee8：配置里允许「整数或带 K/M 单位的字符串」，读取侧统一容错成 int
         # （Console 落库已归一，这里兜住历史数据/手工写入的字符串）。
@@ -1392,7 +1387,7 @@ def create_app(
             for spec in builtin_specs
             if spec.effective_risk_level == RISK_PRIVILEGED
         ]
-        fitted = fit_context(
+        fitted = fit_conversation_context(
             messages, budget=budget, system_prompt=payload.system_prompt,
             tools=[spec.to_openai() for spec in specs],
             pinned_tool_names=pinned_tool_names,
@@ -1451,6 +1446,11 @@ def create_app(
         # Dry Run 例外：写工具要进 Schema 才能让模型「计划写入」被看见，但执行端
         # 会由 DryRunToolExecutor 拦成 mock（不出网、无副作用）。
         write_enabled = write_tools_allowed() or payload.write_enabled or payload.dry_run
+        schema_dropped = {
+            str(name): "schema_budget"
+            for name in fitted.stats.get("dropped_tool_names") or []
+        }
+        pre_write_specs = list(specs)
         if not write_enabled and protected_names:
             # 未授权的写面（含"无可信只读证据"的工具）整体不下发：没有证据就是
             # 不能执行，而不是"默认只读"。
@@ -1549,7 +1549,7 @@ def create_app(
                 unverified_tools=unverified_names,
             )
         factory = RunnerFactory(
-            provider=provider,
+            provider=recording_provider,
             tool_executor=tool_executor,
             selector=ToolSelector(
                 read_only_only=not write_enabled,
@@ -1592,27 +1592,73 @@ def create_app(
                 ),
             ),
         )
-        run_request = RunRequest(
-            # t_fd917460：附件已由 prepare_media_input 注入/改写进 messages
-            # （多模态 image_url 或「类型+名称+工作区路径」文字摘要）。
+        run_request = build_run_request(
+            # 附件已由 prepare_media_input 注入/改写进 messages。
             messages=media.messages,
             mode=payload.mode,
             tool_specs=specs,
-            max_model_calls=payload.max_model_calls
-            or runner_conf.get("max_model_calls"),
-            max_tool_rounds=payload.max_tool_rounds or runner_conf.get("max_tool_rounds"),
-            max_recovery_calls=runner_conf.get("max_recovery_calls", 0),
-            temperature=float(provider_conf.get("temperature", 0.2)),
-            max_tokens=coerce_token_limit(provider_conf.get("max_tokens"), 1024),
+            max_model_calls=payload.max_model_calls,
+            max_tool_rounds=payload.max_tool_rounds,
+            runner_config=runner_conf,
+            provider_config=provider_conf,
             session_key=payload.session_key,
             timeout_seconds=payload.timeout_seconds,
-            approved_tool_calls=list(approved_calls),
+            approved_tool_calls=approved_calls,
             write_authorized=bool(
                 overall_write_authorization or approved_calls or payload.dry_run
             ),
-            # MAJOR-N2：审批门控用裁剪前的权威风险注册表（tool_specs 只决定可见 Schema）。
+            # 审批门控用裁剪前的权威风险注册表。
             tool_risk_registry=tool_risk_registry,
         )
+        effective_policy = resolve_policy(
+            run_request.mode, max_model_calls=run_request.max_model_calls,
+            max_tool_rounds=run_request.max_tool_rounds,
+            max_recovery_calls=run_request.max_recovery_calls,
+        )
+        recording_provider.effective_budget = {
+            "max_model_calls": effective_policy.max_model_calls,
+            "max_tool_rounds": effective_policy.max_tool_rounds,
+            "max_recovery_calls": effective_policy.max_recovery_calls,
+        }
+        effective_engine = runner_conf.get("engine") or os.environ.get("FA_RUNNER_MODE", "flash")
+        conversation_snapshot = snapshot_configuration(
+            config=config, entrypoint=entrypoint, engine=effective_engine,
+            adaptation=recording_provider.last_adaptation,
+            resolved_provider={"base_url": base_url, "model": model, "vendor": adapter.vendor,
+                               "enable_thinking": adapter.enable_thinking,
+                               "reasoning_effort": adapter.reasoning_effort},
+            timeout_seconds=payload.timeout_seconds, context_window=window,
+            effective_runner={
+                "mode": run_request.mode.value,
+                "max_model_calls": effective_policy.max_model_calls,
+                "max_tool_rounds": effective_policy.max_tool_rounds,
+                "max_recovery_calls": effective_policy.max_recovery_calls,
+            },
+        )
+        conversation_snapshot["generation"]["max_tokens"] = run_request.max_tokens
+        conversation_snapshot["generation"]["temperature"] = run_request.temperature
+        conversation_snapshot["version_id"] = config_version_id
+        assert factory.selector is not None
+        projected_specs = factory.selector.explain(specs)
+        policy_excluded = {spec.name: "write_policy" for spec in pre_write_specs
+                           if spec.name not in {item.name for item in specs}}
+        policy_excluded.update(projected_specs.excluded)
+        catalog_summary = tool_catalog_summary(
+            {"discovered": len(discovered), "builtin": len(builtin_specs),
+             "pre_policy": len(untrimmed_specs), "policy_excluded": policy_excluded,
+             "schema_dropped": schema_dropped},
+            authorized=(None if resolve_authorized_tools(config) is None
+                        else sorted(resolve_authorized_tools(config) or [])),
+            denied=sorted(resolve_denied_tools(config)),
+            max_visible_tools=visible_tools_limit(runner_conf),
+        )
+        run_request.metadata["conversation"] = {
+            "config_snapshot_id": config_snapshot_id(conversation_snapshot),
+            "context": dict(fitted.stats), "entrypoint": entrypoint,
+            "profile": profile_summary(payload.system_prompt),
+            "visible_tool_names": [spec.name for spec in projected_specs.specs],
+            "tool_catalog": catalog_summary,
+        }
         return _ExecutionEnv(
             provider=provider,
             factory=factory,
@@ -1622,15 +1668,20 @@ def create_app(
             dry_run=bool(payload.dry_run),
             media=media,
             unverified_tools=frozenset(unverified_names),
+            conversation_snapshot=conversation_snapshot,
+            request_rounds=recording_provider.rounds,
+            entrypoint=entrypoint,
         )
 
     async def _execute(
-        payload: ExecuteRequest, *, trusted_write_authorization: bool = False
+        payload: ExecuteRequest, *, trusted_write_authorization: bool = False,
+        entrypoint: str = "execute",
     ) -> dict[str, Any]:
         # ``trusted_write_authorization`` 只能由服务端代码（``_channel_runner``）传入，
         # HTTP 入口永远是默认 False —— 请求体无法自证「整任务免审批」（R2 MAJOR-N1）。
         env = await _prepare(
-            payload, trusted_write_authorization=trusted_write_authorization
+            payload, trusted_write_authorization=trusted_write_authorization,
+            entrypoint=entrypoint,
         )
         try:
             result = await env.factory.run(env.run_request)
@@ -1643,8 +1694,24 @@ def create_app(
             await env.aclose()
         result.metadata["context"] = env.context_stats
         result.metadata["vendor_adaptation"] = env.provider.last_adaptation
+        # FA-02：冻结配置不因运行期发布新配置而改变；回退事实在运行结束后补齐。
+        env.conversation_snapshot["adaptation"] = dict(env.provider.last_adaptation)
+        env.conversation_snapshot["engine_actual"] = result.engine
+        if result.metadata.get("fallback_from"):
+            env.conversation_snapshot["fallback_reason"] = result.metadata.get("fallback_reason")
+        snapshot_id = config_snapshot_id(env.conversation_snapshot)
+        env.run_request.metadata.setdefault("conversation", {})["config_snapshot_id"] = snapshot_id
+        result.metadata["conversation"] = {
+            "config_snapshot": env.conversation_snapshot,
+            "config_snapshot_id": snapshot_id,
+            "request_rounds": list(env.request_rounds),
+            "entrypoint": env.entrypoint,
+            "context": dict(env.run_request.metadata.get("conversation") or {}),
+        }
         # t_fd917460：附件的处理结果（回执/注入形态）随结果返回，通道据此如实回复用户。
         result.metadata["media"] = env.media.as_dict() if env.media is not None else {}
+        if payload.business_assertion is not None:
+            result.metadata["business_assertion"] = payload.business_assertion
         if env.dry_run:
             # FR-013/G-16：Dry Run 必须在执行记录里可辨，否则会被当成一次真实执行。
             result.metadata[DRY_RUN_FLAG] = True
@@ -1691,7 +1758,14 @@ def create_app(
                     {"role": "assistant", "content": result.final_content or ""},
                 ],
             )
-        return result.as_dict()
+        serialized = result.as_dict()
+        if serialized["task_reason"] in {
+            "execution_incomplete", "effect_outcome_unknown", "execution_outcome_unknown"
+        }:
+            from runtime.task_result import inspect_execution_records
+            serialized["reconciliation"] = inspect_execution_records(runtime_store.root)
+            serialized["reconciliation"]["automatic_write_retry"] = False
+        return serialized
 
     async def _compare(
         payload: CompareRequest,
@@ -1916,6 +1990,7 @@ def create_app(
                 request,
                 # 服务端派生：通道显式关闭审批才整体免审批（不是请求体字段）。
                 trusted_write_authorization=bool(context.write_authorized),
+                entrypoint="wecom",
             )
         except Exception as exc:  # noqa: BLE001 - 通道侧必须给出可读失败，不吞异常细节
             logger.warning(

@@ -1,0 +1,92 @@
+{
+ "health": {
+  "status": "succeeded",
+  "stored_result_keys": [
+   "engine",
+   "errors",
+   "finish_reason",
+   "model_source",
+   "passed",
+   "state",
+   "stop_reason",
+   "summary",
+   "test_session_id"
+  ],
+  "stored_business_fields": [],
+  "serialized_projection": {
+   "task_status": "unknown",
+   "task_reason": "not_evaluated",
+   "evaluation_basis": "unverified",
+   "missing_steps": [],
+   "technical_passed": null,
+   "model_finish_reason": null
+  }
+ },
+ "provider": {
+  "status": "succeeded",
+  "stored_result_keys": [
+   "engine",
+   "errors",
+   "finish_reason",
+   "model_source",
+   "passed",
+   "state",
+   "stop_reason",
+   "summary",
+   "test_session_id"
+  ],
+  "stored_business_fields": [],
+  "serialized_projection": {
+   "task_status": "unknown",
+   "task_reason": "not_evaluated",
+   "evaluation_basis": "unverified",
+   "missing_steps": [],
+   "technical_passed": null,
+   "model_finish_reason": null
+  }
+ },
+ "mcp": {
+  "status": "succeeded",
+  "stored_result_keys": [
+   "engine",
+   "errors",
+   "finish_reason",
+   "model_source",
+   "passed",
+   "state",
+   "stop_reason",
+   "summary",
+   "test_session_id"
+  ],
+  "stored_business_fields": [],
+  "serialized_projection": {
+   "task_status": "unknown",
+   "task_reason": "not_evaluated",
+   "evaluation_basis": "unverified",
+   "missing_steps": [],
+   "technical_passed": null,
+   "model_finish_reason": null
+  }
+ },
+ "agent_e2e_timeout": {
+  "status": "timed_out",
+  "task_status": "failed",
+  "task_reason": "execution_incomplete",
+  "evaluation_basis": "tool_evidence",
+  "technical_passed": false
+ },
+ "agent_e2e_tool_failed": {
+  "status": "failed",
+  "task_status": "failed",
+  "task_reason": "tool_execution_failed",
+  "evaluation_basis": "tool_evidence",
+  "technical_passed": false
+ },
+ "agent_e2e_fail": {
+  "status": "failed",
+  "task_status": "failed",
+  "task_reason": "technical_check_failed",
+  "evaluation_basis": "tool_evidence",
+  "technical_passed": false
+ }
+}

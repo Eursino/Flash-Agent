@@ -1,0 +1,39 @@
+# D1 consistency grep (ripgrep-backed)
+
+Pattern: `^# FA_(BASE_IMAGE|PIP_INDEX|PIP_TRUSTED_HOST|APT_MIRROR|PGDG_MIRROR|PGDG_KEY_URL|PG_MAJOR)=$`
+
+## deploy/.env.example — 7/7
+
+- 21: # FA_BASE_IMAGE=
+- 23: # FA_PIP_INDEX=
+- 25: # FA_PIP_TRUSTED_HOST=
+- 27: # FA_APT_MIRROR=
+- 29: # FA_PGDG_MIRROR=
+- 31: # FA_PGDG_KEY_URL=
+- 33: # FA_PG_MAJOR=
+
+## docs/deployment/07_config_secrets.md §7.1 — 7/7
+
+- 693: # FA_BASE_IMAGE=
+- 695: # FA_PIP_INDEX=
+- 697: # FA_PIP_TRUSTED_HOST=
+- 699: # FA_APT_MIRROR=
+- 701: # FA_PGDG_MIRROR=
+- 703: # FA_PGDG_KEY_URL=
+- 705: # FA_PG_MAJOR=
+
+## trusted-host fallback — 3/3 Dockerfiles
+
+- deploy/Dockerfile.console:61: --trusted-host "${PIP_TRUSTED_HOST:-mirrors.aliyun.com}"
+- deploy/Dockerfile.runtime:25: --trusted-host "${PIP_TRUSTED_HOST:-mirrors.aliyun.com}"
+- deploy/Dockerfile.node:24: --trusted-host "${PIP_TRUSTED_HOST:-mirrors.aliyun.com}"
+
+## troubleshooting — 1/1
+
+- docs/deployment/09_troubleshooting.md:351: `PIP_TRUSTED_HOST` / `FA_PIP_TRUSTED_HOST`
+
+## Exact-block assertion
+
+`verify_fix_d1.py` additionally compares the entire 15-line build-source block from
+`deploy/.env.example` against §7.1 as one byte-identical string, including comments
+and blank-line boundaries: PASS.

@@ -1,0 +1,38 @@
+# 契约护栏（R1 修复最终树）
+## 受管 OpenAPI 副本 MD5（应恒为 724f75dd4151b79c39a462e064b8e5e0）
+724f75dd4151b79c39a462e064b8e5e0  docs/contracts/openapi.json
+724f75dd4151b79c39a462e064b8e5e0  tests/contract-snapshot/openapi.json
+724f75dd4151b79c39a462e064b8e5e0  ../../docs/contracts/openapi.json
+724f75dd4151b79c39a462e064b8e5e0  ../../../../docs/contracts/openapi.json
+
+## 契约快照/生成类型是否被本卡修改（空 = 未改动）
+  （以上为空即零 diff）
+
+## 本卡相对基线 5a0dbae 的改动文件
+A	docs/evidence/v14_fa0305_fe_fix_r1/01_typecheck.txt
+A	docs/evidence/v14_fa0305_fe_fix_r1/02_vitest_full.txt
+A	docs/evidence/v14_fa0305_fe_fix_r1/03_build.txt
+A	docs/evidence/v14_fa0305_fe_fix_r1/04_eslint.txt
+A	docs/evidence/v14_fa0305_fe_fix_r1/05_component_test_v14Fa0305Fe.txt
+A	docs/evidence/v14_fa0305_fe_fix_r1/06_contract_guard.txt
+A	docs/evidence/v14_fa0305_fe_fix_r1/07_credential_scan.txt
+A	docs/evidence/v14_fa0305_fe_fix_r1/08_summary.md
+A	docs/evidence/v14_fa0305_fe_fix_r1/09_mock_vs_backend_differences_after.json
+A	docs/evidence/v14_fa0305_fe_fix_r1/09a_mock_vs_backend_differences_after.py
+A	docs/evidence/v14_fa0305_fe_fix_r1/09b_diff_run.txt
+A	docs/evidence/v14_fa0305_fe_fix_r1/10_probe_level_fields_after.json
+A	docs/evidence/v14_fa0305_fe_fix_r1/11_minor1_dom_mutation.txt
+A	docs/evidence/v14_fa0305_fe_fix_r1/12_l1_shape_before_after.md
+M	docs/project_engineering_log.md
+M	src/mocks/db.ts
+M	src/mocks/handlers/ops.ts
+M	src/mocks/jobs.ts
+M	src/mocks/testContract.ts
+M	src/views/TestCenterView.vue
+M	tests/v14Fa0305Fe.test.ts
+
+## 护栏测试（随 02_vitest_full.txt 全量通过）
+  - tests/feAlignContract.test.ts
+  - tests/feContractSyncDeepseek.test.ts
+  - tests/contractParams.test.ts（timeout_seconds le=300）
+  - tests/v134FeMinorFix.test.ts

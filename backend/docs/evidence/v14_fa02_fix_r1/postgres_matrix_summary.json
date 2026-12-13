@@ -1,0 +1,71 @@
+{
+  "branch": "v1.4/fa02-builder",
+  "collected_items": 2779,
+  "command": "PYTHON=<backend-repo>/.venv/bin/python FA_SECRET_DIR=/opt/data/projects/flash-agent/secret JUNIT_DIR=$PWD/docs/evidence/v14_fa02_fix_r1 scripts/test_matrix.sh postgres -q",
+  "counts": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 2771,
+    "skipped": 8,
+    "tests": 2779
+  },
+  "duration_hms": "0:22:01",
+  "duration_seconds": 1321.58,
+  "environment": {
+    "credential_source": "secret/pg.env owner components; values not recorded",
+    "database": "PostgreSQL test server 192.168.112.55",
+    "isolation": "per-test schema; -m 'not sqlite_only'",
+    "platform": "linux",
+    "project_containers_started": 0,
+    "pytest": "9.2.0",
+    "python": "3.13.5",
+    "real_external_connections": 0
+  },
+  "implementation_head_before_evidence_commit": "5547301",
+  "junit_root_timestamp": null,
+  "junit_suite_count": 1,
+  "skip_reasons": [
+    {
+      "classname": "tests.test_c04_upgrade",
+      "message": "PG 升级/回滚链路需要 pg_dump/pg_restore（FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN）",
+      "name": "test_upgrade_api_creates_backup_and_injects_backup_id"
+    },
+    {
+      "classname": "tests.test_console_api",
+      "message": "PG 矩阵无 pg_dump/pg_restore 客户端（可用 FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN 配命令前缀，见 docs/evidence/v11_w3_5/README.md）",
+      "name": "test_backup_endpoints"
+    },
+    {
+      "classname": "tests.test_fs_guard",
+      "message": "64 位平台上 c_long/c_ulong 读数一致，无法复现符号位问题",
+      "name": "test_f_type_read_is_unsigned"
+    },
+    {
+      "classname": "tests.test_operation_idempotency",
+      "message": "PG 升级/回滚链路需要 pg_dump/pg_restore（FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN）",
+      "name": "test_upgrade_replay_does_not_run_backup_twice"
+    },
+    {
+      "classname": "tests.test_pg_backup",
+      "message": "pg 客户端工具不可用（FileNotFoundError）",
+      "name": "test_pg_backup_restore_drill"
+    },
+    {
+      "classname": "tests.test_pg_backup",
+      "message": "pg 客户端工具不可用（FileNotFoundError）",
+      "name": "test_pg_restore_refuses_nonempty_target"
+    },
+    {
+      "classname": "tests.test_pg_backup",
+      "message": "pg 客户端工具不可用（FileNotFoundError）",
+      "name": "test_pg_backup_restore_drill_with_special_char_password"
+    },
+    {
+      "classname": "tests.test_sec005_audit_before_after",
+      "message": "PG 升级/回滚链路需要 pg_dump/pg_restore（FA_PG_DUMP_BIN/FA_PG_RESTORE_BIN）",
+      "name": "test_write_endpoints_record_before_after_hashes"
+    }
+  ],
+  "source": "existing completed matrix; parsed offline, not rerun",
+  "verdict": "PASS"
+}

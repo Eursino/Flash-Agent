@@ -1,0 +1,200 @@
+FFF                                                                      [100%]
+=================================== FAILURES ===================================
+___________ test_runtime_equivalent_local_tool_catalog_matches_wecom ___________
+
+clean_harness = Harness(provider=<tests.baseline_v14.http_doubles.InProcessServer object at 0x7feb1429aba0>, erp=<tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7feb1429e350>, erp_app=<fastapi.applications.FastAPI object at 0x7feb12f18410>)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-200/test_runtime_equivalent_local_0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7feb12f29940>
+
+    def test_runtime_equivalent_local_tool_catalog_matches_wecom(
+        clean_harness, tmp_path, monkeypatch
+    ) -> None:
+        monkeypatch.setenv("FA_LOCAL_EXEC_ENABLED", "1")
+        body = baseline_config(clean_harness, "complex")
+        body["profile"]["profile_id"] = "profile-rev"
+        body["tools"]["local_exec"] = {"enabled": True}
+        body["tools"]["allowed"] = [
+            "company_query_list",
+            "purchase_contract_list",
+            "local_exec",
+        ]
+    
+        wecom_tools = asyncio.run(
+            _wecom_tool_names(
+                clean_harness, tmp_path / "wecom", body, approval_required=True
+            )
+        )
+        clean_harness.reset()
+        result = asyncio.run(
+            RuntimeTestExecutor(
+                _store_with_body(tmp_path / "equivalent", body),
+                mcp_url=clean_harness.erp.url + "/mcp",
+            ).run(_equivalent_request(body))
+        )
+    
+>       assert "company_query_list" in wecom_tools
+E       AssertionError: assert 'company_query_list' in ['local_exec']
+
+tests/test_fa03_runtime.py:190: AssertionError
+____________ test_runtime_equivalent_write_tool_gate_matches_wecom _____________
+
+clean_harness = Harness(provider=<tests.baseline_v14.http_doubles.InProcessServer object at 0x7feb1429aba0>, erp=<tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7feb1429e350>, erp_app=<fastapi.applications.FastAPI object at 0x7feb12f18410>)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-200/test_runtime_equivalent_write_0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7feb12f29cd0>
+
+    def test_runtime_equivalent_write_tool_gate_matches_wecom(
+        clean_harness, tmp_path, monkeypatch
+    ) -> None:
+        discovered = [
+            ToolSpec(
+                name="company_query_list",
+                description="lookup",
+                parameters={"type": "object", "properties": {}},
+                read_only=True,
+                risk_level="read_only",
+                read_only_evidence=True,
+            ),
+            ToolSpec(
+                name="purchase_contract_list",
+                description="lookup",
+                parameters={"type": "object", "properties": {}},
+                read_only=True,
+                risk_level="read_only",
+                read_only_evidence=True,
+            ),
+            ToolSpec(
+                name="contract_create",
+                description="write",
+                parameters={"type": "object", "properties": {}},
+                read_only=False,
+                risk_level="business_write",
+                read_only_evidence=False,
+            ),
+        ]
+    
+        class FakeMcpClient:
+            def __init__(self, url, *, timeout_seconds):
+                self.url = url
+    
+            async def list_tools(self):
+                return list(discovered)
+    
+            async def aclose(self):
+                return None
+    
+        monkeypatch.setattr(channel_tools, "McpHttpClient", FakeMcpClient)
+        body = baseline_config(clean_harness, "complex")
+        body["profile"]["profile_id"] = "profile-rev"
+        body["tools"]["allowed"] = [
+            "company_query_list",
+            "purchase_contract_list",
+            "contract_create",
+        ]
+    
+        approval_tools = asyncio.run(
+            _wecom_tool_names(
+                clean_harness, tmp_path / "wecom-approval", body, approval_required=True
+            )
+        )
+        clean_harness.reset()
+        no_approval_tools = asyncio.run(
+            _wecom_tool_names(
+                clean_harness, tmp_path / "wecom-no-approval", body, approval_required=False
+            )
+        )
+        clean_harness.reset()
+        request = _equivalent_request(body)
+        request["test_options"]["write_approval_required"] = False
+        result = asyncio.run(
+            RuntimeTestExecutor(
+                _store_with_body(tmp_path / "equivalent", body),
+                mcp_url=clean_harness.erp.url + "/mcp",
+            ).run(request)
+        )
+    
+>       assert "contract_create" in approval_tools
+E       AssertionError: assert 'contract_create' in []
+
+tests/test_fa03_runtime.py:308: AssertionError
+____ test_runtime_equivalent_write_tool_gate_uses_effective_channel_config _____
+
+clean_harness = Harness(provider=<tests.baseline_v14.http_doubles.InProcessServer object at 0x7feb1429aba0>, erp=<tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7feb1429e350>, erp_app=<fastapi.applications.FastAPI object at 0x7feb12f18410>)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-200/test_runtime_equivalent_write_1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7feb1233e8d0>
+
+    def test_runtime_equivalent_write_tool_gate_uses_effective_channel_config(
+        clean_harness, tmp_path, monkeypatch
+    ) -> None:
+        discovered = [
+            ToolSpec(
+                name="company_query_list",
+                description="lookup",
+                parameters={"type": "object", "properties": {}},
+                read_only=True,
+                risk_level="read_only",
+                read_only_evidence=True,
+            ),
+            ToolSpec(
+                name="contract_create",
+                description="write",
+                parameters={"type": "object", "properties": {}},
+                read_only=False,
+                risk_level="business_write",
+                read_only_evidence=False,
+            ),
+        ]
+    
+        class FakeMcpClient:
+            def __init__(self, url, *, timeout_seconds):
+                self.url = url
+    
+            async def list_tools(self):
+                return list(discovered)
+    
+            async def aclose(self):
+                return None
+    
+        monkeypatch.setattr(channel_tools, "McpHttpClient", FakeMcpClient)
+        body = baseline_config(clean_harness, "complex")
+        body["profile"]["profile_id"] = "profile-rev"
+        body["channels"] = [
+            {
+                "name": "wecom-main",
+                "channel_type": "wecom",
+                "enabled": True,
+                "settings": {"write_approval_required": False},
+            }
+        ]
+        body["tools"]["allowed"] = ["company_query_list", "contract_create"]
+    
+        wecom_tools = asyncio.run(
+            _wecom_tool_names(
+                clean_harness, tmp_path / "wecom", body, approval_required=False
+            )
+        )
+        clean_harness.reset()
+        request = _equivalent_request(body)
+        request.pop("test_options")
+        result = asyncio.run(
+            RuntimeTestExecutor(
+                _store_with_body(tmp_path / "equivalent", body),
+                mcp_url=clean_harness.erp.url + "/mcp",
+            ).run(request)
+        )
+    
+        assert "test_options" not in request
+>       assert "company_query_list" in wecom_tools
+E       AssertionError: assert 'company_query_list' in []
+
+tests/test_fa03_runtime.py:376: AssertionError
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_fa03_runtime.py::test_runtime_equivalent_local_tool_catalog_matches_wecom
+FAILED tests/test_fa03_runtime.py::test_runtime_equivalent_write_tool_gate_matches_wecom
+FAILED tests/test_fa03_runtime.py::test_runtime_equivalent_write_tool_gate_uses_effective_channel_config
+3 failed, 1 warning in 2.14s

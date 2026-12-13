@@ -900,7 +900,7 @@ export const configHandlers = [
         const parsed = JSON.parse(rawPublishBody) as { acknowledge_privileged_skills?: unknown } | null
         acknowledge = parsed?.acknowledge_privileged_skills === true
       } catch {
-        return fail(422, 'VALIDATION_ERROR', '请求体不是合法 JSON')
+        return fail(400, 'VALIDATION_ERROR', '请求体不是合法 JSON')
       }
     }
     // t_e8b3677c：发布期把 body.profile 引用内联成已发布 SOUL/AGENTS/Skills（manifest 记
@@ -1040,7 +1040,7 @@ export const configHandlers = [
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
     const body = (await request.json()) as ConfigRollbackRequest
-    if (!body.reason?.trim()) return fail(422, 'VALIDATION_ERROR', '回滚必须填写原因')
+    if (!body.reason?.trim()) return fail(400, 'VALIDATION_ERROR', '回滚必须填写原因')
     const targetId = body.target_version_id ?? rt.last_good_version_id ?? null
     // [WIRE] 错误码/文案逐字镜像 rollback_runtime（NO_LAST_GOOD/VERSION_NOT_FOUND/VERSION_NOT_PUBLISHED）
     if (!targetId) return fail(409, 'NO_LAST_GOOD', '没有可回滚的 last_good 版本')

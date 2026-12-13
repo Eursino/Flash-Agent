@@ -52,7 +52,7 @@ afterAll(() => server.close())
 
 /** BE f8b7aa3 shared/protocols/providers.py::VENDORS（探针逐字） */
 const VENDORS = ['llama_cpp', 'vllm', 'strata', 'deepseek', 'openai_compatible', 'generic']
-const TARGET_MD5 = '9dd557e32ef5cece35080c45bb331577' // v1.3.5/conversation-approval @da61ce5（t_8f643fc8 同步，原 42d6b6df）
+const TARGET_MD5 = '724f75dd4151b79c39a462e064b8e5e0' // v1.4/fa03-equiv-l4 execution_profile（FE 卡消费）
 
 const SNAPSHOT_PATH = resolve(process.cwd(), 'tests/contract-snapshot/openapi.json')
 /** 项目真源候选：worktree 内副本 / 主仓布局 / worktree 布局的 monorepo 根 */

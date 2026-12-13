@@ -1,0 +1,47 @@
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v14Fa0305Fe.test.ts --reporter=verbose
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/v14-fe
+
+(node:11255) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/v14Fa0305Fe.test.ts > FA-05：业务状态与技术判据分离（不得把非空回答/技术终止当作业务成功） > 旧记录（无业务字段）与后端兜底投影 → 未评估 15ms
+ ✓ tests/v14Fa0305Fe.test.ts > FA-05：业务状态与技术判据分离（不得把非空回答/技术终止当作业务成功） > 已知枚举给中文语义 + 色彩区分；unknown+no_business_assertion → 已回复 8ms
+ ✓ tests/v14Fa0305Fe.test.ts > FA-05：业务状态与技术判据分离（不得把非空回答/技术终止当作业务成功） > 未知枚举原样透传（后端不重分类，前端同样不归入已知语义） 6ms
+ ✓ tests/v14Fa0305Fe.test.ts > FA-05：业务状态与技术判据分离（不得把非空回答/技术终止当作业务成功） > 技术判据独立展示；技术通过但业务未成功 → 醒目提示 7ms
+ ✓ tests/v14Fa0305Fe.test.ts > FA-05：业务状态与技术判据分离（不得把非空回答/技术终止当作业务成功） > 原因码 / 判定依据 / missing_steps 展示 6ms
+ ✓ tests/v14Fa0305Fe.test.ts > FA-05：业务状态与技术判据分离（不得把非空回答/技术终止当作业务成功） > 预置用例：model_source=fixture 标记模拟模型，与真实模型区分 6ms
+ ✓ tests/v14Fa0305Fe.test.ts > FA-03：实际配置差异与 Runtime 能力门控 > 差异逐项渲染：请求 vs 实际 + differs 标记 7ms
+ ✓ tests/v14Fa0305Fe.test.ts > FA-03：实际配置差异与 Runtime 能力门控 > 可见工具 / 有效预算 / 零工具标记回退取值 7ms
+ ✓ tests/v14Fa0305Fe.test.ts > FA-03：实际配置差异与 Runtime 能力门控 > 差异面板按 execution_profile 门控；省略字段 = 旧行为 7ms
+ ✓ tests/v14Fa0305Fe.test.ts > FA-03：实际配置差异与 Runtime 能力门控 > Runtime 能力判定：仅 capabilities 含 test_execution_profile 才支持 5ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > 省略 execution_profile → 旧行为：不门控、结果不带执行口径 73ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > runtime_equivalent → 结果含实际 Profile/可见工具/有效预算/差异 49ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > explicit 零工具 → zero_tool_reason=model_only + 「本次仅测模型回复」 53ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > Runtime 未声明能力 → 409 RUNTIME_CAPABILITY_UNSUPPORTED（不静默降级） 26ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > explicit + profile_id → 400 PROFILE_REQUIRES_RUNTIME_EQUIVALENT 21ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > 非 L4 发送 execution_profile → 400 EXECUTION_PROFILE_REQUIRES_L4 20ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > 非法 execution_profile 枚举 → 400 VALIDATION_ERROR（Pydantic 层先于路由/服务拦截，实机口径） 21ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > runtime_equivalent：已应用版本未发布 / 应用体为空 → 409 PROFILE_NOT_AVAILABLE_FOR_RUNTIME 54ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > result 为空的记录（排队中）→ 出参仍投影 unknown/not_evaluated/unverified/[] 35ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > 旧记录读取 → business_result_view 投影 unknown/not_evaluated/unverified/[]，不改存量字段 19ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > health 终态：mock 不写业务字段，serialize 投影 unknown/not_evaluated/unverified/[] 且无 technical_passed 35ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > provider 终态：mock 不写业务字段，serialize 投影 unknown/not_evaluated/unverified/[] 且无 technical_passed 37ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > mcp 终态：mock 不写业务字段，serialize 投影 unknown/not_evaluated/unverified/[] 且无 technical_passed 34ms
+ ✓ tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > 失败原因码分派：超时 → execution_incomplete；工具失败 → tool_execution_failed 96ms
+ ✓ tests/v14Fa0305Fe.test.ts > DOM：发起测试表单的 execution_profile 选项 > 非 L4 不提供选项；L4 提供三态且默认推荐「按运行时配置复现」 870ms
+ ✓ tests/v14Fa0305Fe.test.ts > DOM：发起测试表单的 execution_profile 选项 > 显式指定：Profile 选择禁用 + 零工具「本次仅测模型回复」提示 539ms
+ ✓ tests/v14Fa0305Fe.test.ts > DOM：发起测试表单的 execution_profile 选项 > R1-MINOR-1：已选 Profile → 切 explicit → 就地提示「已清空」且 form.profile_id 为空 641ms
+ ✓ tests/v14Fa0305Fe.test.ts > DOM：发起测试表单的 execution_profile 选项 > Runtime 不支持 → 显式报错并拦截提交（禁止悄悄降级） 574ms
+ ✓ tests/v14Fa0305Fe.test.ts > DOM：业务结果、实际配置差异与预置用例分栏 > 旧记录详情：业务「未评估」+ 技术未评估；无执行口径则不渲染差异面板 594ms
+ ✓ tests/v14Fa0305Fe.test.ts > DOM：业务结果、实际配置差异与预置用例分栏 > 技术通过但业务 partial：醒目提示 + missing_steps 列表 537ms
+ ✓ tests/v14Fa0305Fe.test.ts > DOM：业务结果、实际配置差异与预置用例分栏 > runtime_equivalent 结果：实际 Profile / 可见工具 / 有效预算 / 差异表 540ms
+ ✓ tests/v14Fa0305Fe.test.ts > DOM：业务结果、实际配置差异与预置用例分栏 > explicit 零工具结果：显示「本次仅测模型回复」标记 519ms
+ ✓ tests/v14Fa0305Fe.test.ts > DOM：业务结果、实际配置差异与预置用例分栏 > 预置用例分栏：fixture 标记模拟模型并与真实模型分开统计 402ms
+ ✓ tests/v14Fa0305Fe.test.ts > DOM：业务结果、实际配置差异与预置用例分栏 > 演示种子含 case_id 预置用例 → 列表「模拟模型」分栏开箱可见 411ms
+
+ Test Files  1 passed (1)
+      Tests  34 passed (34)
+   Start at  10:33:52
+   Duration  11.45s (transform 1.52s, setup 0ms, import 4.02s, tests 6.36s, environment 859ms)
+

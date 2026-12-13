@@ -1,0 +1,4 @@
+# FA-02 R1 MINOR-2 before probe @ 66a1f02
+# command: pytest tests/test_fa02_fix_r1.py::test_snapshot_records_configured_and_effective_runner
+E       KeyError: 'configured'
+1 failed in 1.53s

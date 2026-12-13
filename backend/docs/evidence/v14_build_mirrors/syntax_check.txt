@@ -1,0 +1,8 @@
+PASS Dockerfile.console: 29 logical instructions; BASE_IMAGE/PIP_INDEX parameterized
+PASS Dockerfile.runtime: 18 logical instructions; BASE_IMAGE/PIP_INDEX parameterized
+PASS Dockerfile.node: 16 logical instructions; BASE_IMAGE/PIP_INDEX parameterized
+PASS Dockerfile.console: APT/PGDG/PG_MAJOR parameterized; no direct international defaults
+PASS docker-compose.yml: YAML parsed; defaults/anchors/FA_* overrides verified
+PASS apt rewrite: https://mirrors.aliyun.com
+PASS apt rewrite: https://deb.debian.org
+RESULT: PASS

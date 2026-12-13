@@ -1,0 +1,137 @@
+FFF                                                                      [100%]
+=================================== FAILURES ===================================
+______ test_production_entry_reads_effect_ledger_from_runtime_store_root _______
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-223/test_production_entry_reads_ef0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f190bb3a9e0>
+
+    @pytest.mark.asyncio
+    async def test_production_entry_reads_effect_ledger_from_runtime_store_root(tmp_path, monkeypatch):
+        from tests.baseline_v14.conftest import config
+    
+        root = tmp_path / "runtime"
+        _write_records(root)
+        store = RuntimeStateStore(root)
+        store.apply_config(
+            version_id="v", version_no=1, sha256="s", change_class="component_restart",
+            body={
+                "schema_version": "1.0",
+                "runner": {"engine": "flash", "mode": "fast_tool", "max_model_calls": 1,
+                           "max_tool_rounds": 0, "max_recovery_calls": 0},
+                "provider": {"base_url": "http://127.0.0.1:9/v1", "model": "dead",
+                             "vendor": "openai_compatible"},
+                "tools": {"allowed": [], "local_exec": {"enabled": False},
+                          "http_request": {"enabled": False}},
+                "profile": {"documents": []}, "channels": [],
+            },
+        )
+        monkeypatch.setenv("FA_RUNTIME_STATE_DIR", str(root))
+        app = create_app(store=store, state_dir=None, enable_channels=False)
+    
+        body = await _execute(app)
+    
+        assert body["task_reason"] == "execution_incomplete"
+>       assert body["reconciliation"]["effect_records_checked"] is True
+E       assert False is True
+
+tests/test_fa05_reconciliation.py:71: AssertionError
+_______ test_production_entry_reads_approval_ledger_in_channel_directory _______
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-223/test_production_entry_reads_ap0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f190bb41010>
+
+    @pytest.mark.asyncio
+    async def test_production_entry_reads_approval_ledger_in_channel_directory(tmp_path, monkeypatch):
+        from tests.baseline_v14.conftest import config
+    
+        root = tmp_path / "runtime"
+        _write_records(root)
+        store = RuntimeStateStore(root)
+        store.apply_config(
+            version_id="v", version_no=1, sha256="s", change_class="component_restart",
+            body={
+                "schema_version": "1.0",
+                "runner": {"engine": "flash", "mode": "fast_tool", "max_model_calls": 1,
+                           "max_tool_rounds": 0, "max_recovery_calls": 0},
+                "provider": {"base_url": "http://127.0.0.1:9/v1", "model": "dead",
+                             "vendor": "openai_compatible"},
+                "tools": {"allowed": [], "local_exec": {"enabled": False},
+                          "http_request": {"enabled": False}},
+                "profile": {"documents": []}, "channels": [],
+            },
+        )
+        monkeypatch.setenv("FA_RUNTIME_STATE_DIR", str(root))
+        app = create_app(store=store, state_dir=None, enable_channels=False)
+    
+        body = await _execute(app)
+    
+        assert body["task_reason"] == "execution_incomplete"
+>       assert body["reconciliation"]["approval_records_checked"] is True
+E       assert False is True
+
+tests/test_fa05_reconciliation.py:102: AssertionError
+_______ test_cancelled_production_execution_checks_records_without_retry _______
+
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-223/test_cancelled_production_exec0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f190bba4d10>
+
+    @pytest.mark.asyncio
+    async def test_cancelled_production_execution_checks_records_without_retry(tmp_path, monkeypatch):
+        from fastapi import FastAPI
+        from tests.baseline_v14.conftest import config
+    
+        slow = FastAPI()
+    
+        @slow.post("/v1/chat/completions")
+        async def wait_forever(request: Request):
+            await asyncio.sleep(30)
+            return {"unreachable": True}
+    
+        server = InProcessServer(slow).start()
+        try:
+            root = tmp_path / "runtime"
+            _write_records(root)
+            store = RuntimeStateStore(root)
+            store.apply_config(
+                version_id="v", version_no=1, sha256="s", change_class="component_restart",
+                body={
+                    "schema_version": "1.0",
+                    "runner": {"engine": "flash", "mode": "fast_tool", "max_model_calls": 1,
+                               "max_tool_rounds": 0, "max_recovery_calls": 0},
+                    "provider": {"base_url": server.url + "/v1", "model": "slow",
+                                 "vendor": "openai_compatible"},
+                    "tools": {"allowed": [], "local_exec": {"enabled": False},
+                              "http_request": {"enabled": False}},
+                    "profile": {"documents": []}, "channels": [],
+                },
+            )
+            monkeypatch.setenv("FA_RUNTIME_STATE_DIR", str(root))
+            monkeypatch.setenv("FA_ALLOW_INSECURE_INTERNAL", "1")
+            monkeypatch.setenv("FA_LOCAL_EXEC_ENABLED", "0")
+            app = create_app(store=store, state_dir=None, enable_channels=False)
+            before = {path: path.read_bytes() for path in root.rglob("*.json")}
+            task = asyncio.create_task(_execute(app))
+            await asyncio.sleep(0.5)
+            task.cancel()
+            body = await task
+        finally:
+            server.stop()
+    
+        assert body["state"] == "cancelled"
+        assert body["task_reason"] == "execution_outcome_unknown"
+>       assert body["reconciliation"]["effect_records_checked"] is True
+               ^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'reconciliation'
+
+tests/test_fa05_reconciliation.py:151: KeyError
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_fa05_reconciliation.py::test_production_entry_reads_effect_ledger_from_runtime_store_root
+FAILED tests/test_fa05_reconciliation.py::test_production_entry_reads_approval_ledger_in_channel_directory
+FAILED tests/test_fa05_reconciliation.py::test_cancelled_production_execution_checks_records_without_retry
+3 failed, 1 warning in 11.80s

@@ -25,6 +25,7 @@ class TraceRecorder:
         self._first_visible_at: float | None = None
         self._tool_started_at: float | None = None
         self._metrics = TraceMetrics()
+        self.model_finish_reasons: list[str | None] = []
 
     # --- 生命周期 ---
     def start(self) -> None:
@@ -79,5 +80,9 @@ class TraceRecorder:
         self._metrics.usage_estimated = self._metrics.usage_estimated or usage.estimated
 
     def mark_recovery_call(self) -> None:
-        """恢复类请求（重试/流重建/空响应补答）实际发出后调用。"""
+        """恢复类请求（重试/流重建/空响应恢复）实际发出后调用。"""
         self._metrics.recovery_calls += 1
+
+    def record_model_finish_reason(self, finish_reason: str | None) -> None:
+        """保留每次真实模型请求的原始结束原因，不把缺失改写成 stop。"""
+        self.model_finish_reasons.append(finish_reason)

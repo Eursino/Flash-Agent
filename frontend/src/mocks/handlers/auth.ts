@@ -14,7 +14,7 @@ export const authHandlers = [
     const usernameErr = validateUsername(body.username ?? '')
     const passwordErr = validatePassword(body.password ?? '')
     if (usernameErr || passwordErr) {
-      return fail(422, 'VALIDATION_ERROR', usernameErr ?? passwordErr ?? '参数错误')
+      return fail(400, 'VALIDATION_ERROR', usernameErr ?? passwordErr ?? '参数错误')
     }
     const user = users.find((u) => u.username === body.username.trim())
     if (!user || user.status !== 'active') {

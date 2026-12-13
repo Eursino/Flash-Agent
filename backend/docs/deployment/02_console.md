@@ -11,7 +11,7 @@ Console 是整个系统的单点：管理面 API / PostgreSQL 客户端 / WSS �
 
 ## 1. 构建镜像
 
-### 1.1 标准构建（需要能访问 Docker Hub 拉 `python:3.13-slim`）
+### 1.1 标准构建（默认国内加速镜像，可覆盖回 Docker Hub）
 
 ```bash
 cd <仓库根目录>        # 含 deploy/ 与 console/ 的那一层
@@ -22,7 +22,7 @@ docker build -f deploy/Dockerfile.console -t flash-agent-console:0.1.0 .
 
 | 项 | 值 |
 |---|---|
-| 基础镜像 | `python:3.13-slim` |
+| 基础镜像 | `dockerproxy.net/library/python:3.13-slim`（`BASE_IMAGE` 可覆盖） |
 | 用户 | `flashagent`（uid/gid **10001**，非 root） |
 | 工作目录 | `/app` |
 | 预建目录 | `/data`（只放备份产物，`FA_BACKUP_DIR=/data/backups`）、`/workspace/backups` |
@@ -32,7 +32,7 @@ docker build -f deploy/Dockerfile.console -t flash-agent-console:0.1.0 .
 | 健康检查 | `GET /health` |
 
 Console 镜像同时被 Mock LLM / Mock MCP 复用（只换 `command`）。
-Docker Hub 不可达时的替代构建方式见 `01_prerequisites.md` §4。
+Docker Hub 不可达时的替代构建方式与 ARG 覆盖表见 `01_prerequisites.md` §5。
 
 ### 1.2 启动方式（compose）
 
@@ -231,7 +231,7 @@ compose 片段（取自 `deploy/docker-compose.yml`，省略无关字段）：
 ```yaml
 services:
   postgres:
-    image: ${FA_PG_IMAGE:-pgvector/pgvector:pg16}
+    image: ${FA_PG_IMAGE:-dockerproxy.net/pgvector/pgvector:pg16}
     environment:
       POSTGRES_USER: ${FA_PG_USER:-flashagent}
       POSTGRES_PASSWORD: ${FA_PG_PASSWORD:?必须设置 FA_PG_PASSWORD（见 deploy/.env.example）}
@@ -260,7 +260,7 @@ volumes:
 
 要点：
 
-1. **服务**：`postgres` 用 `pgvector/pgvector:pg16`（PG 16 + `vector` 扩展；`FA_PG_IMAGE` 可换镜像）。升大版本时 Console 镜像里的 `pg_dump`/`pg_restore` 也要一起升（`docker build --build-arg PG_MAJOR=…`），否则在线备份会因 client/server version mismatch 失败。
+1. **服务**：`postgres` 默认用 `dockerproxy.net/pgvector/pgvector:pg16`（国内加速路径；PG 16 + `vector` 扩展，`FA_PG_IMAGE` 可覆盖）。升大版本时 Console 镜像里的 `pg_dump`/`pg_restore` 也要一起升（`docker build --build-arg PG_MAJOR=…`），否则在线备份会因 client/server version mismatch 失败。
 2. **initdb 只建扩展**：`deploy/postgres/initdb/01_extensions.sql` 只有一句 `CREATE EXTENSION IF NOT EXISTS vector;`，且**只在数据卷首次初始化时**执行（`/docker-entrypoint-initdb.d` 语义）。改它不影响已有卷；部署到外部 PG（RDS/自建）必须手工建 `vector`，否则启动预检直接 fail-closed。
 3. **持久卷**：`postgres-data` 必须是**本地盘**上的命名卷（或宿主本地目录）。**禁止放在 NFS/SMB/云盘多挂载**：PG 依赖本地的 `fsync`、文件锁与 WAL 语义，网络盘会导致数据损坏，不是「慢一点」的问题。
 4. **口令注入**：`${FA_PG_PASSWORD:?…}` —— 值为空时 compose 直接报错退出，不会起来一个空口令的 PG。口令只出现在 `.env`/密钥管理里，示例一律用 `<password>`。

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="1.743" timestamp="2026-12-13T06:49:20.240772+00:00" hostname="3c3f9104f4be"><testcase classname="tests.test_fa03_runtime" name="test_runtime_equivalent_write_tool_gate_uses_effective_channel_config" time="0.610"><failure message="AssertionError: assert 'contract_create' not in ['company_query_list', 'contract_create']">clean_harness = Harness(provider=&lt;tests.baseline_v14.http_doubles.InProcessServer object at 0x7f806a81eba0&gt;, erp=&lt;tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f8069442490&gt;, erp_app=&lt;fastapi.applications.FastAPI object at 0x7f8069498410&gt;)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-188/test_runtime_equivalent_write_0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7f80694a1810&gt;
+
+    def test_runtime_equivalent_write_tool_gate_uses_effective_channel_config(
+        clean_harness, tmp_path, monkeypatch
+    ) -&gt; None:
+        discovered = [
+            ToolSpec(
+                name="company_query_list",
+                description="lookup",
+                parameters={"type": "object", "properties": {}},
+                read_only=True,
+                risk_level="read_only",
+                read_only_evidence=True,
+            ),
+            ToolSpec(
+                name="contract_create",
+                description="write",
+                parameters={"type": "object", "properties": {}},
+                read_only=False,
+                risk_level="business_write",
+                read_only_evidence=False,
+            ),
+        ]
+    
+        class FakeMcpClient:
+            def __init__(self, url, *, timeout_seconds):
+                self.url = url
+    
+            async def list_tools(self):
+                return list(discovered)
+    
+            async def aclose(self):
+                return None
+    
+        monkeypatch.setattr(channel_tools, "McpHttpClient", FakeMcpClient)
+        body = baseline_config(clean_harness, "complex")
+        body["profile"]["profile_id"] = "profile-rev"
+        body["channels"] = [
+            {
+                "name": "wecom-main",
+                "channel_type": "wecom",
+                "enabled": True,
+                "settings": {"write_approval_required": False},
+            }
+        ]
+        body["tools"]["allowed"] = ["company_query_list", "contract_create"]
+    
+        wecom_tools = asyncio.run(
+            _wecom_tool_names(
+                clean_harness, tmp_path / "wecom", body, approval_required=False
+            )
+        )
+        clean_harness.reset()
+        request = _equivalent_request(body)
+        request.pop("test_options")
+        result = asyncio.run(
+            RuntimeTestExecutor(
+                _store_with_body(tmp_path / "equivalent", body),
+                mcp_url=clean_harness.erp.url + "/mcp",
+            ).run(request)
+        )
+    
+        assert "test_options" not in request
+        assert "contract_create" not in wecom_tools
+&gt;       assert "contract_create" not in result["visible_tools"]
+E       AssertionError: assert 'contract_create' not in ['company_query_list', 'contract_create']
+
+tests/test_fa03_runtime.py:373: AssertionError</failure></testcase></testsuite></testsuites>

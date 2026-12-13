@@ -1,0 +1,286 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="14" skipped="0" tests="14" time="2.235" timestamp="2026-12-12T18:25:46.062005+00:00" hostname="3c3f9104f4be"><testcase classname="tests.baseline_v14.test_characterization" name="test_zero_round_override_is_honored" time="0.756"><failure message="assert 4 == 0">clean_harness = Harness(provider=&lt;tests.baseline_v14.http_doubles.InProcessServer object at 0x7f7e846b6cf0&gt;, erp=&lt;tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f7e8487ef90&gt;, erp_app=&lt;fastapi.applications.FastAPI object at 0x7f7e83a9c190&gt;)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-61/test_zero_round_override_is_ho0')
+
+    @pytest.mark.asyncio
+    async def test_zero_round_override_is_honored(clean_harness, tmp_path):
+        # FA-04: explicit 0 must mean zero, not configured complex 6/4.
+        h = clean_harness
+        result = await run_direct(h, tmp_path, mode="complex", tools=[
+            {"name": "company_query_list", "read_only": True, "parameters": {"type": "object"}},
+            {"name": "purchase_contract_list", "read_only": True, "parameters": {"type": "object"}},
+        ], max_tool_rounds=0)
+&gt;       assert result["budget"]["tool_rounds_limit"] == 0
+E       assert 4 == 0
+
+tests/baseline_v14/test_characterization.py:21: AssertionError</failure></testcase><testcase classname="tests.baseline_v14.test_characterization" name="test_nonempty_truncated_or_unterminated_stream_is_incomplete[length-output_truncated-length]" time="0.061"><failure message="AssertionError: assert 'completed' == 'incomplete'&#10;  &#10;  - incomplete&#10;  ? --&#10;  + completed&#10;  ?         +">clean_harness = Harness(provider=&lt;tests.baseline_v14.http_doubles.InProcessServer object at 0x7f7e846b6cf0&gt;, erp=&lt;tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f7e8487ef90&gt;, erp_app=&lt;fastapi.applications.FastAPI object at 0x7f7e83a9c190&gt;)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-61/test_nonempty_truncated_or_unt0')
+override = 'length', stop_reason = 'output_truncated', finish_reason = 'length'
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("override,stop_reason,finish_reason", [
+        ("length", "output_truncated", "length"),
+        ("eof", "stream_incomplete", None),
+    ])
+    async def test_nonempty_truncated_or_unterminated_stream_is_incomplete(
+        clean_harness, tmp_path, override, stop_reason, finish_reason
+    ):
+        # FA-04: length and EOF-without-finish must not become completed.
+        h = clean_harness
+        h.provider_app.state.stream_override = override
+        result = await run_direct(h, tmp_path, mode="direct")
+        assert result["final_content"].strip()
+&gt;       assert result["state"] == "incomplete"
+E       AssertionError: assert 'completed' == 'incomplete'
+E         
+E         - incomplete
+E         ? --
+E         + completed
+E         ?         +
+
+tests/baseline_v14/test_characterization.py:42: AssertionError</failure></testcase><testcase classname="tests.baseline_v14.test_characterization" name="test_nonempty_truncated_or_unterminated_stream_is_incomplete[eof-stream_incomplete-None]" time="0.058"><failure message="AssertionError: assert 'completed' == 'incomplete'&#10;  &#10;  - incomplete&#10;  ? --&#10;  + completed&#10;  ?         +">clean_harness = Harness(provider=&lt;tests.baseline_v14.http_doubles.InProcessServer object at 0x7f7e846b6cf0&gt;, erp=&lt;tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f7e8487ef90&gt;, erp_app=&lt;fastapi.applications.FastAPI object at 0x7f7e83a9c190&gt;)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-61/test_nonempty_truncated_or_unt1')
+override = 'eof', stop_reason = 'stream_incomplete', finish_reason = None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("override,stop_reason,finish_reason", [
+        ("length", "output_truncated", "length"),
+        ("eof", "stream_incomplete", None),
+    ])
+    async def test_nonempty_truncated_or_unterminated_stream_is_incomplete(
+        clean_harness, tmp_path, override, stop_reason, finish_reason
+    ):
+        # FA-04: length and EOF-without-finish must not become completed.
+        h = clean_harness
+        h.provider_app.state.stream_override = override
+        result = await run_direct(h, tmp_path, mode="direct")
+        assert result["final_content"].strip()
+&gt;       assert result["state"] == "incomplete"
+E       AssertionError: assert 'completed' == 'incomplete'
+E         
+E         - incomplete
+E         ? --
+E         + completed
+E         ?         +
+
+tests/baseline_v14/test_characterization.py:42: AssertionError</failure></testcase><testcase classname="tests.test_fa04_termination" name="test_t04_explicit_zero_model_budget_blocks_request_and_tools" time="0.051"><failure message="AssertionError: {&quot;detail&quot;:[{&quot;type&quot;:&quot;greater_than_equal&quot;,&quot;loc&quot;:[&quot;body&quot;,&quot;max_model_calls&quot;],&quot;msg&quot;:&quot;Input should be greater than or equal to 1&quot;,&quot;input&quot;:0,&quot;ctx&quot;:{&quot;ge&quot;:1}}]}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">clean_harness = Harness(provider=&lt;tests.baseline_v14.http_doubles.InProcessServer object at 0x7f7e8037ca50&gt;, erp=&lt;tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f7e802eae90&gt;, erp_app=&lt;fastapi.applications.FastAPI object at 0x7f7e8037da90&gt;)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-61/test_t04_explicit_zero_model_b0')
+
+    @pytest.mark.asyncio
+    async def test_t04_explicit_zero_model_budget_blocks_request_and_tools(clean_harness, tmp_path):
+&gt;       result = await run_direct(
+            clean_harness,
+            tmp_path,
+            mode="complex",
+            tools=[
+                {"name": "company_query_list", "read_only": True, "parameters": {"type": "object"}},
+                {"name": "purchase_contract_list", "read_only": True, "parameters": {"type": "object"}},
+            ],
+            max_model_calls=0,
+        )
+
+tests/test_fa04_termination.py:62: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+harness = Harness(provider=&lt;tests.baseline_v14.http_doubles.InProcessServer object at 0x7f7e8037ca50&gt;, erp=&lt;tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f7e802eae90&gt;, erp_app=&lt;fastapi.applications.FastAPI object at 0x7f7e8037da90&gt;)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-61/test_t04_explicit_zero_model_b0')
+extra = {'mode': 'complex', 'tools': [{'name': 'company_query_list', 'read_only': True, 'parameters': {'type': 'object'}}, {'name': 'purchase_contract_list', 'read_only': True, 'parameters': {'type': 'object'}}], 'max_model_calls': 0}
+
+    async def run_direct(harness: Harness, tmp_path: Path, **extra: Any):
+        from runtime.config_store import RuntimeStateStore
+        from runtime.service import create_app
+    
+        root = tmp_path / "runtime"
+        store = RuntimeStateStore(root)
+        store.apply_config(version_id="fa01", version_no=1, sha256="fa01",
+                           change_class="component_restart", body=config(harness))
+        app = create_app(store=store, state_dir=str(root), enable_channels=False)
+        payload = {"messages": [{"role": "user", "content": "请查松岚贸易最近一份合同编号"}], **extra}
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://fa01.local") as client:
+            response = await client.post("/v1/execute", json=payload)
+&gt;       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":[{"type":"greater_than_equal","loc":["body","max_model_calls"],"msg":"Input should be greater than or equal to 1","input":0,"ctx":{"ge":1}}]}
+E       assert 422 == 200
+E        +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code
+
+tests/baseline_v14/conftest.py:228: AssertionError</failure></testcase><testcase classname="tests.test_fa04_termination" name="test_zero_model_budget_also_blocks_approved_tool_replay" time="0.002"><failure message="AssertionError: assert 'completed' == 'incomplete'&#10;  &#10;  - incomplete&#10;  ? --&#10;  + completed&#10;  ?         +">@pytest.mark.asyncio
+    async def test_zero_model_budget_also_blocks_approved_tool_replay():
+        provider = ScriptedProvider([ModelCallResponse(content="should not happen")])
+        executor = RecordingExecutor()
+        result = await FlashRunner(provider, tool_executor=executor).run(RunRequest(
+            messages=[{"role": "user", "content": "x"}],
+            mode=ExecutionMode.COMPLEX,
+            tool_specs=[ToolSpec(name="lookup", parameters={"type": "object"})],
+            max_model_calls=0,
+            max_tool_rounds=1,
+            approved_tool_calls=[{
+                "call_id": "approved-1", "name": "lookup", "arguments": {"q": "x"},
+            }],
+        ))
+&gt;       assert result.state.value == "incomplete"
+E       AssertionError: assert 'completed' == 'incomplete'
+E         
+E         - incomplete
+E         ? --
+E         + completed
+E         ?         +
+
+tests/test_fa04_termination.py:95: AssertionError</failure></testcase><testcase classname="tests.test_fa04_termination" name="test_zero_tool_budget_removes_schema_and_rejects_model_tool_call" time="0.002"><failure message="AssertionError: assert [{'type': 'function', 'function': {'name': 'lookup', 'description': '', 'parameters': {'type': 'object'}}}] is None&#10;[+1 more line; full report in element text]">@pytest.mark.asyncio
+    async def test_zero_tool_budget_removes_schema_and_rejects_model_tool_call():
+        provider = ScriptedProvider([ModelCallResponse(
+            tool_calls=[ToolCall(id="call-1", name="lookup", arguments={"q": "x"})],
+            finish_reason="tool_calls",
+        )])
+        executor = RecordingExecutor()
+        result = await FlashRunner(provider, tool_executor=executor).run(RunRequest(
+            messages=[{"role": "user", "content": "x"}],
+            mode=ExecutionMode.COMPLEX,
+            tool_specs=[ToolSpec(name="lookup", parameters={"type": "object"})],
+            max_tool_rounds=0,
+        ))
+        assert result.state.value == "incomplete"
+        assert result.stop_reason.value == "tool_budget_exhausted"
+&gt;       assert provider.requests[0].tools is None
+E       AssertionError: assert [{'type': 'function', 'function': {'name': 'lookup', 'description': '', 'parameters': {'type': 'object'}}}] is None
+E        +  where [{'type': 'function', 'function': {'name': 'lookup', 'description': '', 'parameters': {'type': 'object'}}}] = ModelCallRequest(messages=[{'role': 'user', 'content': 'x'}], tools=[{'type': 'function', 'function': {'name': 'lookup...'', 'parameters': {'type': 'object'}}}], tool_choice='auto', model=None, temperature=0.2, max_tokens=1024, stream=True).tools
+
+tests/test_fa04_termination.py:116: AssertionError</failure></testcase><testcase classname="tests.test_fa04_termination" name="test_t05_abnormal_tool_streams_never_execute[length-True-{&quot;q&quot;:&quot;x&quot;}-output_truncated-length]" time="0.004"><failure message="AssertionError: assert 'budget_exhausted' == 'output_truncated'&#10;  &#10;  - output_truncated&#10;  + budget_exhausted">finish_reason = 'length', done = True, arguments = '{"q":"x"}'
+expected_stop = 'output_truncated', expected_raw = 'length'
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("finish_reason,done,arguments,expected_stop,expected_raw", [
+        ("length", True, '{"q":"x"}', "output_truncated", "length"),
+        (None, False, '{"q":"x"}', "stream_incomplete", None),
+        ("tool_calls", True, '{"q":', "invalid_tool_arguments", "tool_calls"),
+    ])
+    async def test_t05_abnormal_tool_streams_never_execute(
+        finish_reason, done, arguments, expected_stop, expected_raw
+    ):
+        response = await _provider_response([
+            ({"tool_calls": [{
+                "index": 0,
+                "id": "call-1",
+                "function": {"name": "lookup", "arguments": arguments},
+            }]}, None),
+            ({}, finish_reason),
+        ], done=done)
+        assert response.tool_calls
+        executor = RecordingExecutor()
+        result = await _run_streamed_tool_response(response, executor)
+        assert result.state.value == "incomplete"
+&gt;       assert result.stop_reason.value == expected_stop
+E       AssertionError: assert 'budget_exhausted' == 'output_truncated'
+E         
+E         - output_truncated
+E         + budget_exhausted
+
+tests/test_fa04_termination.py:142: AssertionError</failure></testcase><testcase classname="tests.test_fa04_termination" name="test_t05_abnormal_tool_streams_never_execute[None-False-{&quot;q&quot;:&quot;x&quot;}-stream_incomplete-None]" time="0.003"><failure message="AssertionError: assert 'budget_exhausted' == 'stream_incomplete'&#10;  &#10;  - stream_incomplete&#10;  + budget_exhausted">finish_reason = None, done = False, arguments = '{"q":"x"}'
+expected_stop = 'stream_incomplete', expected_raw = None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("finish_reason,done,arguments,expected_stop,expected_raw", [
+        ("length", True, '{"q":"x"}', "output_truncated", "length"),
+        (None, False, '{"q":"x"}', "stream_incomplete", None),
+        ("tool_calls", True, '{"q":', "invalid_tool_arguments", "tool_calls"),
+    ])
+    async def test_t05_abnormal_tool_streams_never_execute(
+        finish_reason, done, arguments, expected_stop, expected_raw
+    ):
+        response = await _provider_response([
+            ({"tool_calls": [{
+                "index": 0,
+                "id": "call-1",
+                "function": {"name": "lookup", "arguments": arguments},
+            }]}, None),
+            ({}, finish_reason),
+        ], done=done)
+        assert response.tool_calls
+        executor = RecordingExecutor()
+        result = await _run_streamed_tool_response(response, executor)
+        assert result.state.value == "incomplete"
+&gt;       assert result.stop_reason.value == expected_stop
+E       AssertionError: assert 'budget_exhausted' == 'stream_incomplete'
+E         
+E         - stream_incomplete
+E         + budget_exhausted
+
+tests/test_fa04_termination.py:142: AssertionError</failure></testcase><testcase classname="tests.test_fa04_termination" name="test_t05_abnormal_tool_streams_never_execute[tool_calls-True-{&quot;q&quot;:-invalid_tool_arguments-tool_calls]" time="0.004"><failure message="AssertionError: assert 'budget_exhausted' == 'invalid_tool_arguments'&#10;  &#10;  - invalid_tool_arguments&#10;  + budget_exhausted">finish_reason = 'tool_calls', done = True, arguments = '{"q":'
+expected_stop = 'invalid_tool_arguments', expected_raw = 'tool_calls'
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("finish_reason,done,arguments,expected_stop,expected_raw", [
+        ("length", True, '{"q":"x"}', "output_truncated", "length"),
+        (None, False, '{"q":"x"}', "stream_incomplete", None),
+        ("tool_calls", True, '{"q":', "invalid_tool_arguments", "tool_calls"),
+    ])
+    async def test_t05_abnormal_tool_streams_never_execute(
+        finish_reason, done, arguments, expected_stop, expected_raw
+    ):
+        response = await _provider_response([
+            ({"tool_calls": [{
+                "index": 0,
+                "id": "call-1",
+                "function": {"name": "lookup", "arguments": arguments},
+            }]}, None),
+            ({}, finish_reason),
+        ], done=done)
+        assert response.tool_calls
+        executor = RecordingExecutor()
+        result = await _run_streamed_tool_response(response, executor)
+        assert result.state.value == "incomplete"
+&gt;       assert result.stop_reason.value == expected_stop
+E       AssertionError: assert 'budget_exhausted' == 'invalid_tool_arguments'
+E         
+E         - invalid_tool_arguments
+E         + budget_exhausted
+
+tests/test_fa04_termination.py:142: AssertionError</failure></testcase><testcase classname="tests.test_fa04_termination" name="test_done_marker_is_protocol_evidence_without_finish_reason" time="0.003"><failure message="AssertionError: assert 'stop' is None&#10; +  where 'stop' = ModelCallResponse(content='complete', reasoning_content=None, tool_calls=[], finish_reason='stop', usage=Usage(prompt_tokens=0, completion_tokens=0, total_tokens=0, estimated=False), ttft_ms=0, model='test').finish_reason">@pytest.mark.asyncio
+    async def test_done_marker_is_protocol_evidence_without_finish_reason():
+        response = await _provider_response([({"content": "complete"}, None)], done=True)
+&gt;       assert response.finish_reason is None
+E       AssertionError: assert 'stop' is None
+E        +  where 'stop' = ModelCallResponse(content='complete', reasoning_content=None, tool_calls=[], finish_reason='stop', usage=Usage(prompt_tokens=0, completion_tokens=0, total_tokens=0, estimated=False), ttft_ms=0, model='test').finish_reason
+
+tests/test_fa04_termination.py:161: AssertionError</failure></testcase><testcase classname="tests.test_fa04_termination" name="test_finish_frame_is_protocol_evidence_without_done_marker" time="0.002"><failure message="AttributeError: 'ModelCallResponse' object has no attribute 'stream_incomplete'">@pytest.mark.asyncio
+    async def test_finish_frame_is_protocol_evidence_without_done_marker():
+        response = await _provider_response([({"content": "complete"}, "stop")], done=False)
+        assert response.finish_reason == "stop"
+&gt;       assert response.stream_incomplete is False
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'ModelCallResponse' object has no attribute 'stream_incomplete'
+
+tests/test_fa04_termination.py:174: AttributeError</failure></testcase><testcase classname="tests.test_fa04_termination" name="test_raw_finish_reasons_include_failed_recovery_request" time="0.002"><failure message="AttributeError: 'RunResult' object has no attribute 'model_finish_reason'">@pytest.mark.asyncio
+    async def test_raw_finish_reasons_include_failed_recovery_request():
+        provider = ScriptedProvider([
+            ProviderError("timeout", kind="timeout"),
+            ModelCallResponse(content="recovered", finish_reason="stop"),
+        ])
+        result = await FlashRunner(provider).run(RunRequest(
+            messages=[{"role": "user", "content": "x"}],
+            mode=ExecutionMode.COMPLEX,
+            max_model_calls=2,
+            max_recovery_calls=1,
+        ))
+        assert result.state.value == "completed"
+&gt;       assert result.model_finish_reason == "stop"
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'RunResult' object has no attribute 'model_finish_reason'
+
+tests/test_fa04_termination.py:195: AttributeError</failure></testcase><testcase classname="tests.test_conversation_builder" name="test_zero_budget_fallback_is_kept_at_single_resolution_point" time="0.003"><failure message="assert 4 == 0&#10; +  where 4 = resolve_effective_budget(0, 4)">def test_zero_budget_fallback_is_kept_at_single_resolution_point():
+&gt;       assert resolve_effective_budget(0, 4) == 0
+E       assert 4 == 0
+E        +  where 4 = resolve_effective_budget(0, 4)
+
+tests/test_conversation_builder.py:20: AssertionError</failure></testcase><testcase classname="tests.test_conversation_builder" name="test_run_request_uses_same_budget_defaults_and_generation" time="0.638"><failure message="AssertionError: assert 4 == 0&#10; +  where 4 = RunRequest(messages=[{'role': 'user', 'content': 'x'}], mode=&lt;ExecutionMode.FAST_TOOL: 'fast_tool'&gt;, tool_specs=[], ma...timeout_seconds=7, session_key='s', metadata={}, approved_tool_calls=[], write_authorized=False, tool_risk_registry={}).max_tool_rounds">def test_run_request_uses_same_budget_defaults_and_generation():
+        request = build_run_request(
+            messages=[{"role": "user", "content": "x"}], mode="fast_tool", tool_specs=[],
+            max_model_calls=None, max_tool_rounds=0, runner_config={"max_model_calls": 6,
+            "max_tool_rounds": 4, "max_recovery_calls": 0}, provider_config={"temperature": 0.3,
+            "max_tokens": "2K"}, session_key="s", timeout_seconds=7,
+        )
+        assert request.max_model_calls == 6
+&gt;       assert request.max_tool_rounds == 0
+E       AssertionError: assert 4 == 0
+E        +  where 4 = RunRequest(messages=[{'role': 'user', 'content': 'x'}], mode=&lt;ExecutionMode.FAST_TOOL: 'fast_tool'&gt;, tool_specs=[], ma...timeout_seconds=7, session_key='s', metadata={}, approved_tool_calls=[], write_authorized=False, tool_risk_registry={}).max_tool_rounds
+
+tests/test_conversation_builder.py:95: AssertionError</failure></testcase></testsuite></testsuites>

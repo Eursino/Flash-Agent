@@ -5683,17 +5683,15 @@ export interface components {
              * @default false
              */
             dry_run: boolean;
+            /** Execution Profile */
+            execution_profile?: ("runtime_equivalent" | "explicit") | null;
             /**
              * Level
              * @enum {string}
              */
             level: "health" | "provider" | "mcp" | "agent_e2e" | "release_smoke";
-            /**
-             * Mode
-             * @default fast_tool
-             * @enum {string}
-             */
-            mode: "direct" | "fast_tool" | "complex";
+            /** Mode */
+            mode?: ("direct" | "fast_tool" | "complex") | null;
             /** Profile Id */
             profile_id?: string | null;
             /**
@@ -5706,6 +5704,10 @@ export interface components {
              * @default false
              */
             save_transcript: boolean;
+            /** Synthetic History */
+            synthetic_history?: {
+                [key: string]: unknown;
+            }[];
             /**
              * Timeout Seconds
              * @default 40

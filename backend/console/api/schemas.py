@@ -17,6 +17,10 @@ from shared.protocols.providers import (
     TOKEN_UNIT_PATTERN,
     VENDORS,
 )
+from shared.protocols.tests import (
+    SYNTHETIC_HISTORY_MAX_MESSAGES,
+    normalize_synthetic_history,
+)
 
 T = TypeVar("T")
 
@@ -659,12 +663,16 @@ class OperationListOut(BaseModel):
 
 class TestCreate(BaseModel):
     level: Literal["health", "provider", "mcp", "agent_e2e", "release_smoke"]
-    mode: Literal["direct", "fast_tool", "complex"] = "fast_tool"
+    mode: Literal["direct", "fast_tool", "complex"] | None = None
     prompt: str = Field(default="请回复 pong", max_length=4000)
     tool_policy: Literal["mock_write_tools", "read_only"] = "mock_write_tools"
     timeout_seconds: int = Field(default=40, ge=1, le=300)
     save_transcript: bool = False
     profile_id: str | None = Field(default=None, max_length=64)
+    execution_profile: Literal["runtime_equivalent", "explicit"] | None = None
+    synthetic_history: list[dict[str, Any]] = Field(
+        default_factory=list, max_length=SYNTHETIC_HISTORY_MAX_MESSAGES
+    )
     tools: list[dict[str, Any]] = Field(default_factory=list, max_length=32)
     #: FR-013 Dry Run：只读工具真实执行、写工具以 mock 替代（不落真实业务），
     #: 测试记录（request/metrics/result）均标记 dry_run。
@@ -674,6 +682,11 @@ class TestCreate(BaseModel):
     compare_engines: list[Literal["flash", "native"]] = Field(
         default_factory=list, max_length=2
     )
+
+    @field_validator("synthetic_history")
+    @classmethod
+    def _normalize_synthetic_history(cls, value: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return normalize_synthetic_history(value)
 
 
 class TestOut(BaseModel):

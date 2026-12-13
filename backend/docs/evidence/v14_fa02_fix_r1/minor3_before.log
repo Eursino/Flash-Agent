@@ -1,0 +1,5 @@
+# FA-02 R1 MINOR-3 before probe @ 66a1f02
+# command: pytest tests/test_fa02_fix_r1.py::test_catalog_stages_follow_schema_then_policy_order
+E       assert [7, 5, 2] == [7, 4, 2]
+E       At index 1 diff: 5 != 4
+1 failed in 0.45s

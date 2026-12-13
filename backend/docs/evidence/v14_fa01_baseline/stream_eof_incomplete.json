@@ -1,0 +1,52 @@
+{
+  "case": "stream_eof_incomplete",
+  "baseline": "f0f220a",
+  "rounds": [
+    {
+      "round": 1,
+      "tools_count": 0,
+      "tool_choice": "none",
+      "roles": [
+        "user"
+      ],
+      "tool_calls": [],
+      "tool_call_arguments": [],
+      "tool_messages": [],
+      "finish_reason": null,
+      "reasoning_bytes": 14,
+      "effective_budget": {
+        "model_calls": 1,
+        "tool_rounds": 0
+      },
+      "profile_marker_present": false,
+      "vendor_reasoning_patch_present": true,
+      "reasoning_effort_present": true
+    }
+  ],
+  "mcp_methods": [
+    "initialize",
+    "tools/list"
+  ],
+  "erp_calls": [],
+  "result": {
+    "answer_matches_receipt": false,
+    "succeeded": false,
+    "state": "incomplete",
+    "final_content": "缺少查询工具",
+    "mode": "direct",
+    "run_status": null,
+    "passed": null,
+    "budget": {
+      "model_calls_used": 1,
+      "model_calls_limit": 1,
+      "tool_rounds_used": 0,
+      "tool_rounds_limit": 0,
+      "recovery_calls_used": 0,
+      "recovery_calls_limit": 0
+    },
+    "model_calls": 1,
+    "tool_rounds": 0,
+    "stop_reason": "stream_incomplete",
+    "tool_results": []
+  }
+}

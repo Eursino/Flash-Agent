@@ -1,0 +1,6 @@
+724f75dd4151b79c39a462e064b8e5e0  /opt/data/projects/flash-agent/backend/flash-agent-backend/.worktrees/v14-fa05/docs/contracts/openapi.json  managed=true
+724f75dd4151b79c39a462e064b8e5e0  /opt/data/projects/flash-agent/docs/contracts/openapi.json  managed=true
+724f75dd4151b79c39a462e064b8e5e0  /opt/data/projects/flash-agent/frontend/flash-agent-frontend/docs/contracts/openapi.json  managed=true
+724f75dd4151b79c39a462e064b8e5e0  /opt/data/projects/flash-agent/frontend/flash-agent-frontend/tests/contract-snapshot/openapi.json  managed=true
+724f75dd4151b79c39a462e064b8e5e0  /opt/data/projects/flash-agent/backend/docs/contracts/openapi.json  managed=false
+724f75dd4151b79c39a462e064b8e5e0  /opt/data/projects/flash-agent/backend/flash-agent-backend/docs/contracts/openapi.json  managed=false

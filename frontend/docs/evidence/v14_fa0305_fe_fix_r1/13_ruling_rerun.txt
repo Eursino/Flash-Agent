@@ -1,0 +1,156 @@
+# 裁决 t_80f111f9（R1-MINOR-2 非法 execution_profile 枚举状态码：422 vs 400）复跑证据
+# 结论：选项 B（实机口径）→ mock 取 400 VALIDATION_ERROR
+
+## A. 依据 1 · 权威契约实测（受管 4 副本 + 422 声明计数）
+724f75dd4151b79c39a462e064b8e5e0  docs/contracts/openapi.json
+724f75dd4151b79c39a462e064b8e5e0  tests/contract-snapshot/openapi.json
+724f75dd4151b79c39a462e064b8e5e0  ../../docs/contracts/openapi.json
+724f75dd4151b79c39a462e064b8e5e0  ../../../../docs/contracts/openapi.json
+operations_total = 150
+operations_declaring_422 = 0
+operations_declaring_400_VALIDATION_ERROR = 140
+POST /api/v1/runtimes/{runtime_id}/tests response_keys = ['202', '400']
+POST /api/v1/runtimes/{runtime_id}/tests 400.description = 请求参数校验失败（实机返回 400 VALIDATION_ERROR；不再声明 FastAPI 默认的 422）
+
+## B. 依据 2 · 后端实机（全局错误处理器 + 非法枚举的拦截层 + 422 是否存在）
+--- console/api/errors.py:151-161
+ 151|     @app.exception_handler(RequestValidationError)
+ 152|     async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+ 153|         return JSONResponse(
+ 154|             status_code=400,
+ 155|             content=error_payload(
+ 156|                 request,
+ 157|                 "VALIDATION_ERROR",
+ 158|                 "请求参数校验失败",
+ 159|                 {"fields": _sanitize_errors(exc.errors())},
+ 160|             ),
+ 161|         )
+--- console/api/schemas.py:664-672
+ 664| class TestCreate(BaseModel):
+ 665|     level: Literal["health", "provider", "mcp", "agent_e2e", "release_smoke"]
+ 666|     mode: Literal["direct", "fast_tool", "complex"] | None = None
+ 667|     prompt: str = Field(default="请回复 pong", max_length=4000)
+ 668|     tool_policy: Literal["mock_write_tools", "read_only"] = "mock_write_tools"
+ 669|     timeout_seconds: int = Field(default=40, ge=1, le=300)
+ 670|     save_transcript: bool = False
+ 671|     profile_id: str | None = Field(default=None, max_length=64)
+ 672|     execution_profile: Literal["runtime_equivalent", "explicit"] | None = None
+--- console/services/test_service.py:72-76
+  72|     if execution_profile is not None and execution_profile not in EXECUTION_PROFILES:
+  73|         raise ApiError(
+  74|             400, "INVALID_EXECUTION_PROFILE",
+  75|             f"execution_profile 必须是 {list(EXECUTION_PROFILES)}",
+  76|         )
+--- 后端 ApiError 携带 422 的命中数 = 0（0 即后端不存在通往 422 的路径）
+
+## C. 依据 3 · 同仓先例（mock/handler 与 api 类型注释）
+--- src/mocks/handlers/ops.ts:161-167
+ 161|     const timeoutErr = validateTestTimeout(body.timeout_seconds)
+ 162|     // N-M1：契约 timeout_seconds le=300；后端 RequestValidationError → 400（实机验证），镜像之。
+ 163|     if (timeoutErr) return fail(400, 'VALIDATION_ERROR', timeoutErr)
+ 164|     if ((body.level === 'agent_e2e' || body.level === 'release_smoke') && !body.prompt?.trim())
+ 165|       return fail(422, 'VALIDATION_ERROR', 'E2E/冒烟测试必须提供测试提示词')
+ 166|     // FA-03：execution_profile 校验镜像后端（枚举 422 VALIDATION_ERROR / capability 409 /
+ 167|     // explicit+profile 400 / 已发布应用体 409 / 非 L4 400）
+--- src/api/types.ts:901-905
+ 901| // ---------------------------------------------------------------------------
+ 902| // v1.2 F1 provisioning（D5 两步：POST /runtimes 登记 + :provision 建容器）
+ 903| // [WIRE] ProvisionCreate / DeprovisionCreate（extra=allow：未知键由服务层
+ 904| // 映射 400 PROVISION_PARAMS_INVALID / DEPROVISION_PARAMS_INVALID，非 422）
+ 905| // ---------------------------------------------------------------------------
+
+## D. 本卡改动（相对 HEAD b15597e）
+ src/mocks/testContract.ts | 13 ++++++++-----
+ tests/v14Fa0305Fe.test.ts |  8 +++++---
+ 2 files changed, 13 insertions(+), 8 deletions(-)
+diff --git a/src/mocks/testContract.ts b/src/mocks/testContract.ts
+index 603473f..88e34e8 100644
+--- a/src/mocks/testContract.ts
++++ b/src/mocks/testContract.ts
+@@ -43,12 +43,15 @@ export function validateExecutionProfile(
+   // 省略字段 = 旧客户端行为：不门控、不改口径
+   if (profile === null || profile === undefined) return null
+   // R1-MINOR-2：非法枚举由 Pydantic 层（schemas.py:672 Literal）在路由/服务之前拦下，
+-  // 路由与 service 的枚举分支不可达 → 校验前置到 capability 门控之前。
+-  // 状态码按本卡（报告修法）取 422 VALIDATION_ERROR（FastAPI/Pydantic 契约默认口径）。
+-  // 注：后端 errors.py:151-161 把 RequestValidationError 统一映射为 400 VALIDATION_ERROR
+-  // （openapi_contract.py MINOR-11 记录「契约声明 422，实机 400」），该差异已另开裁决卡跟踪。
++  // 路由与 service 的枚举分支（test_service.py:72-76 的 400 INVALID_EXECUTION_PROFILE）不可达
++  // → 校验前置到 capability 门控之前。
++  // 裁决 t_80f111f9（选项 B · 实机口径）：取 400 VALIDATION_ERROR。
++  // 依据：后端 errors.py:151-161 把 RequestValidationError 统一映射 400；本仓权威契约
++  //（openapi_contract.py MINOR-11 确定性重写后）150 个 operation 中 0 个声明 422，
++  // POST /runtimes/{runtime_id}/tests 只声明 202/400 —— 即“契约口径=422”的前提不成立，
++  // 契约与实机同口径；与 ops.ts:163 timeout 越界（同为 RequestValidationError）一致。
+   if (!EXECUTION_PROFILES.includes(profile)) {
+-    return { status: 422, code: 'VALIDATION_ERROR', message: '请求参数校验失败' }
++    return { status: 400, code: 'VALIDATION_ERROR', message: '请求参数校验失败' }
+   }
+   if (!supportsExecutionProfile(runtime)) {
+     return { status: 409, code: 'RUNTIME_CAPABILITY_UNSUPPORTED', message: 'Runtime 不支持 test_execution_profile' }
+diff --git a/tests/v14Fa0305Fe.test.ts b/tests/v14Fa0305Fe.test.ts
+index 16d3b5b..2270412 100644
+--- a/tests/v14Fa0305Fe.test.ts
++++ b/tests/v14Fa0305Fe.test.ts
+@@ -423,11 +423,13 @@ describe('MSW 镜像：execution_profile 校验与结果字段', () => {
+     )
+   })
+ 
+-  // R1-MINOR-2：非法枚举由 Pydantic 层先拦（schemas.py:672 Literal），路由/服务分支不可达
+-  it('非法 execution_profile 枚举 → 422 VALIDATION_ERROR（Pydantic 层先于路由/服务拦截）', async () => {
++  // R1-MINOR-2 + 裁决 t_80f111f9（B · 实机口径）：非法枚举由 Pydantic 层先拦
++  // （schemas.py:672 Literal），路由/服务分支不可达；后端 errors.py:151-161 统一映射
++  // 400 VALIDATION_ERROR，权威契约 150 个 operation 0 处声明 422 → 取 400。
++  it('非法 execution_profile 枚举 → 400 VALIDATION_ERROR（Pydantic 层先于路由/服务拦截，实机口径）', async () => {
+     await expectApiError(
+       testsApi.create('rt-fin-01', createBody({ execution_profile: 'bogus' as never })),
+-      422,
++      400,
+       'VALIDATION_ERROR',
+     )
+   })
+
+## E. 门禁复跑
+### typecheck (vue-tsc --noEmit)  rc=0
+npm notice run flash-agent-frontend@0.1.0 typecheck
+npm notice run vue-tsc --noEmit
+
+### 定向用例 npx vitest run tests/v14Fa0305Fe.test.ts  rc=0
+ Test Files  1 passed (1)
+      Tests  34 passed (34)
+
+### 全量用例 (npx vitest run，等价 npm test)  rc=0
+ Test Files  72 passed (72)
+      Tests  1314 passed (1314)
+
+### lint (eslint .)  rc=0
+  822:18  warning  Expected 1 line break after opening tag (`<el-button>`), but no line breaks found    vue/multiline-html-element-content-newline
+  822:27  warning  Expected 1 line break before closing tag (`</el-button>`), but no line breaks found  vue/multiline-html-element-content-newline
+  829:18  warning  Expected 1 line break after opening tag (`<el-button>`), but no line breaks found    vue/multiline-html-element-content-newline
+  829:22  warning  Expected 1 line break before closing tag (`</el-button>`), but no line breaks found  vue/multiline-html-element-content-newline
+✖ 8 problems (0 errors, 8 warnings)
+  0 errors and 8 warnings potentially fixable with the `--fix` option.
+
+### build (vue-tsc + vite build)  rc=0
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+
+## F. 变异承重（mock 400 -> 422 应使该用例红；跑后必还原）
+== 变异前：定向用例 ==
+ Test Files  1 passed (1)
+      Tests  34 passed (34)
+
+== 注入变异：mock 枚举 400 -> 422 ==
+× 非法 execution_profile 枚举 → 400 VALIDATION_ERROR（Pydantic 层先于路由/服务拦截，实机口径） 25ms
+Test Files  1 failed (1)
+Tests  1 failed | 33 passed (34)
+mutation_verdict = CAUGHT
+
+== 已还原 == restored_ok = True
+
+== 变异还原后：定向用例复跑 ==
+ Test Files  1 passed (1)
+      Tests  34 passed (34)
+targeted_rc = 0
+

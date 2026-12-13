@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="1.523" timestamp="2026-12-13T06:00:44.858797+00:00" hostname="3c3f9104f4be"><testcase classname="tests.test_fa03_runtime" name="test_runtime_equivalent_pins_privileged_local_tool_under_schema_budget" time="0.420"><failure message="AssertionError: assert ['large_read'] == ['large_read', 'local_exec']&#10;  &#10;  Right contains one more item: 'local_exec'&#10;  Use -v to get more diff">clean_harness = Harness(provider=&lt;tests.baseline_v14.http_doubles.InProcessServer object at 0x7f7dde7c6ba0&gt;, erp=&lt;tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f7ddd45e490&gt;, erp_app=&lt;fastapi.applications.FastAPI object at 0x7f7ddd4b4410&gt;)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-180/test_runtime_equivalent_pins_p0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7f7ddd4bd810&gt;
+
+    def test_runtime_equivalent_pins_privileged_local_tool_under_schema_budget(
+        clean_harness, tmp_path, monkeypatch
+    ) -&gt; None:
+        monkeypatch.setenv("FA_LOCAL_EXEC_ENABLED", "1")
+        large_read = ToolSpec(
+            name="large_read",
+            description="x" * 2200,
+            parameters={"type": "object", "properties": {}},
+            read_only=True,
+            risk_level="read_only",
+            read_only_evidence=True,
+        )
+    
+        class FakeMcpClient:
+            def __init__(self, url, *, timeout_seconds):
+                self.url = url
+    
+            async def list_tools(self):
+                return [large_read]
+    
+            async def aclose(self):
+                return None
+    
+        monkeypatch.setattr(channel_tools, "McpHttpClient", FakeMcpClient)
+        body = baseline_config(clean_harness, "complex")
+        body["profile"]["profile_id"] = "profile-rev"
+        body["provider"]["context_window"] = 4096
+        body["tools"]["local_exec"] = {"enabled": True}
+        body["tools"]["allowed"] = ["large_read", "local_exec"]
+        result = asyncio.run(
+            RuntimeTestExecutor(
+                _store_with_body(tmp_path / "equivalent", body),
+                mcp_url=clean_harness.erp.url + "/mcp",
+            ).run(_equivalent_request(body))
+        )
+    
+&gt;       assert result["visible_tools"] == ["large_read", "local_exec"]
+E       AssertionError: assert ['large_read'] == ['large_read', 'local_exec']
+E         
+E         Right contains one more item: 'local_exec'
+E         Use -v to get more diff
+
+tests/test_fa03_runtime.py:230: AssertionError</failure></testcase></testsuite></testsuites>

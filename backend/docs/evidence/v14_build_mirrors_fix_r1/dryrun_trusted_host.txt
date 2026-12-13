@@ -1,0 +1,20 @@
+PASS Dockerfile.console: ARG defaults + pip parameterization + safety snapshot unchanged
+PASS Dockerfile.runtime: ARG defaults + pip parameterization + safety snapshot unchanged
+PASS Dockerfile.node: ARG defaults + pip parameterization + safety snapshot unchanged
+PASS compose domestic: PIP_INDEX=https://mirrors.aliyun.com/pypi/simple PIP_TRUSTED_HOST=mirrors.aliyun.com
+PASS compose international: PIP_INDEX=https://pypi.org/simple PIP_TRUSTED_HOST=mirrors.aliyun.com
+PASS compose self_hosted_http: PIP_INDEX=http://pypi.internal.example/simple PIP_TRUSTED_HOST=pypi.internal.example
+PASS docker-compose.yml: YAML/anchors/defaults/FA_* interpolation
+PASS docs: README/.env.example defaults + 7 override entries + INFO-2/3
+PASS dryrun Dockerfile.console domestic: exit=0 -i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.console international: exit=0 -i https://pypi.org/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.console self_hosted_http: exit=0 -i http://pypi.internal.example/simple --trusted-host pypi.internal.example
+PASS dryrun Dockerfile.runtime domestic: exit=0 -i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.runtime international: exit=0 -i https://pypi.org/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.runtime self_hosted_http: exit=0 -i http://pypi.internal.example/simple --trusted-host pypi.internal.example
+PASS dryrun Dockerfile.node domestic: exit=0 -i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.node international: exit=0 -i https://pypi.org/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.node self_hosted_http: exit=0 -i http://pypi.internal.example/simple --trusted-host pypi.internal.example
+PASS scope: 15 changed paths confined to review-fix surface
+DRY_RUNS: 9/9 exit 0
+RESULT: PASS

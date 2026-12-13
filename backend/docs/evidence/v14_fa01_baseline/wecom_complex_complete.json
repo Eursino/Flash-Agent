@@ -1,0 +1,137 @@
+{
+  "case": "wecom_complex_complete",
+  "baseline": "f0f220a",
+  "rounds": [
+    {
+      "round": 1,
+      "tools_count": 2,
+      "tool_choice": "auto",
+      "roles": [
+        "system",
+        "user"
+      ],
+      "tool_calls": [
+        "company_query_list"
+      ],
+      "tool_call_arguments": [
+        {
+          "customer_name": "松岚贸易"
+        }
+      ],
+      "tool_messages": [],
+      "finish_reason": "tool_calls",
+      "reasoning_bytes": 14,
+      "effective_budget": {
+        "model_calls": 6,
+        "tool_rounds": 4
+      },
+      "profile_marker_present": true,
+      "vendor_reasoning_patch_present": true,
+      "reasoning_effort_present": true
+    },
+    {
+      "round": 2,
+      "tools_count": 2,
+      "tool_choice": "auto",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool"
+      ],
+      "tool_calls": [
+        "purchase_contract_list"
+      ],
+      "tool_call_arguments": [
+        {
+          "customer_id": "C42"
+        }
+      ],
+      "tool_messages": [
+        {
+          "name": "company_query_list",
+          "content": "{\"customers\": [{\"id\": \"C42\"}]}"
+        }
+      ],
+      "finish_reason": "tool_calls",
+      "reasoning_bytes": 14,
+      "effective_budget": {
+        "model_calls": 6,
+        "tool_rounds": 4
+      },
+      "profile_marker_present": true,
+      "vendor_reasoning_patch_present": true,
+      "reasoning_effort_present": true
+    },
+    {
+      "round": 3,
+      "tools_count": 2,
+      "tool_choice": "auto",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool"
+      ],
+      "tool_calls": [],
+      "tool_call_arguments": [],
+      "tool_messages": [
+        {
+          "name": "company_query_list",
+          "content": "{\"customers\": [{\"id\": \"C42\"}]}"
+        },
+        {
+          "name": "purchase_contract_list",
+          "content": "{\"contracts\": [{\"contract_no\": \"PO-<DYNAMIC>\"}]}"
+        }
+      ],
+      "finish_reason": "stop",
+      "reasoning_bytes": 14,
+      "effective_budget": {
+        "model_calls": 6,
+        "tool_rounds": 4
+      },
+      "profile_marker_present": true,
+      "vendor_reasoning_patch_present": true,
+      "reasoning_effort_present": true
+    }
+  ],
+  "mcp_methods": [
+    "initialize",
+    "tools/list",
+    "initialize",
+    "tools/list",
+    "tools/call",
+    "tools/call"
+  ],
+  "erp_calls": [
+    {
+      "name": "company_query_list",
+      "arguments": {
+        "customer_name": "松岚贸易"
+      }
+    },
+    {
+      "name": "purchase_contract_list",
+      "arguments": {
+        "customer_id": "C42"
+      }
+    }
+  ],
+  "result": {
+    "answer_matches_receipt": true,
+    "succeeded": true,
+    "state": "completed",
+    "final_content": "PO-<DYNAMIC>",
+    "mode": null,
+    "run_status": "completed",
+    "passed": null,
+    "budget": null,
+    "model_calls": 3,
+    "tool_rounds": 2,
+    "stop_reason": "completed",
+    "tool_results": []
+  }
+}

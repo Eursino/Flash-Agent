@@ -1,0 +1,16 @@
+=== docker.m.daocloud.io/library/python:3.13-slim ===
+manifest_initial	401	0.146316	73	https://docker.m.daocloud.io/v2/library/python/manifests/3.13-slim
+token	200	0.191398	797	https://m.daocloud.io/auth/token?service=docker.m.daocloud.io&scope=repository%3Alibrary%2Fpython%3Apull
+manifest_authorized	200	0.127515	10373	https://docker.m.daocloud.io/v2/library/python/manifests/3.13-slim
+manifest_amd64	200	0.106212	1746	https://docker.m.daocloud.io/v2/library/python/manifests/sha256:e123d49d13f666b842ae2b925bf30703910481c67c89edc0a6b42e09d2b2168d
+config_blob	403	2.954470	17	https://image-mirror.r2.daocloud.vip/docker/registry/v2/blobs/sha256/10/1027b00b5e347f838a953a6788820eaa24d51a61a13570020011bb85b86ae598/data?X-Amz-*=<redacted>
+config blob failed: HTTP 403
+exit=1
+=== docker.m.daocloud.io/pgvector/pgvector:pg16 ===
+manifest_initial	401	0.120051	73	https://docker.m.daocloud.io/v2/pgvector/pgvector/manifests/pg16
+token	200	0.103348	809	https://m.daocloud.io/auth/token?service=docker.m.daocloud.io&scope=repository%3Apgvector%2Fpgvector%3Apull
+manifest_authorized	200	0.105102	1609	https://docker.m.daocloud.io/v2/pgvector/pgvector/manifests/pg16
+manifest_amd64	200	0.123117	3149	https://docker.m.daocloud.io/v2/pgvector/pgvector/manifests/sha256:e838cd233b5941791bc946b55c6bfc7daa2eaab344941e33345e734908a940d5
+config_blob	403	1.306665	17	https://image-mirror.r2.daocloud.vip/docker/registry/v2/blobs/sha256/a4/a4e776abbb1b6d9372c661610c6ed8faac9a8f15aa5858e77271b2dcd900950f/data?X-Amz-*=<redacted>
+config blob failed: HTTP 403
+exit=1

@@ -1,0 +1,15 @@
+# 契约护栏（最终树）
+## 受管 OpenAPI 副本 MD5（应恒为 724f75dd4151b79c39a462e064b8e5e0）
+724f75dd4151b79c39a462e064b8e5e0  docs/contracts/openapi.json
+724f75dd4151b79c39a462e064b8e5e0  tests/contract-snapshot/openapi.json
+724f75dd4151b79c39a462e064b8e5e0  ../../docs/contracts/openapi.json
+724f75dd4151b79c39a462e064b8e5e0  ../../../../docs/contracts/openapi.json
+
+## 契约快照是否被本卡修改
+  （空 = 未改动任何契约副本/生成类型）
+
+## 护栏测试（随 02_vitest_full.log 全量通过）
+  - tests/feAlignContract.test.ts
+  - tests/feContractSyncDeepseek.test.ts
+  - tests/contractParams.test.ts（timeout_seconds le=300）
+  - tests/v134FeMinorFix.test.ts

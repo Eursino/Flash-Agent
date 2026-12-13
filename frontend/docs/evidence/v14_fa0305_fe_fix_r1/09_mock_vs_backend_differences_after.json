@@ -1,0 +1,164 @@
+{
+ "consistent": 4,
+ "total": 4,
+ "rows": [
+  {
+   "case": "A_mode_requested_differs",
+   "backend": {
+    "mode": {
+     "requested": "direct",
+     "effective": "fast_tool",
+     "differs": true
+    },
+    "tools": {
+     "requested": [],
+     "visible": [
+      "company_query_list"
+     ],
+     "differs": true
+    },
+    "flags": [
+     "tools_filtered",
+     "tools_from_config"
+    ]
+   },
+   "mock": {
+    "mode": {
+     "requested": "direct",
+     "effective": "fast_tool",
+     "differs": true
+    },
+    "tools": {
+     "requested": [],
+     "visible": [
+      "company_query_list"
+     ],
+     "differs": true
+    },
+    "flags": [
+     "tools_filtered",
+     "tools_from_config"
+    ]
+   },
+   "mode_differs_equal": true,
+   "flags_equal": true
+  },
+  {
+   "case": "B_mode_omitted",
+   "backend": {
+    "mode": {
+     "requested": null,
+     "effective": "fast_tool",
+     "differs": false
+    },
+    "tools": {
+     "requested": [],
+     "visible": [
+      "company_query_list"
+     ],
+     "differs": true
+    },
+    "flags": [
+     "mode_from_config",
+     "tools_filtered",
+     "tools_from_config"
+    ]
+   },
+   "mock": {
+    "mode": {
+     "requested": null,
+     "effective": "fast_tool",
+     "differs": false
+    },
+    "tools": {
+     "requested": [],
+     "visible": [
+      "company_query_list"
+     ],
+     "differs": true
+    },
+    "flags": [
+     "mode_from_config",
+     "tools_filtered",
+     "tools_from_config"
+    ]
+   },
+   "mode_differs_equal": true,
+   "flags_equal": true
+  },
+  {
+   "case": "C_tools_requested_same",
+   "backend": {
+    "mode": {
+     "requested": "fast_tool",
+     "effective": "fast_tool",
+     "differs": false
+    },
+    "tools": {
+     "requested": [
+      "a"
+     ],
+     "visible": [
+      "a"
+     ],
+     "differs": false
+    },
+    "flags": []
+   },
+   "mock": {
+    "mode": {
+     "requested": "fast_tool",
+     "effective": "fast_tool",
+     "differs": false
+    },
+    "tools": {
+     "requested": [
+      "a"
+     ],
+     "visible": [
+      "a"
+     ],
+     "differs": false
+    },
+    "flags": []
+   },
+   "mode_differs_equal": true,
+   "flags_equal": true
+  },
+  {
+   "case": "D_zero_tools",
+   "backend": {
+    "mode": {
+     "requested": "direct",
+     "effective": "direct",
+     "differs": false
+    },
+    "tools": {
+     "requested": [],
+     "visible": [],
+     "differs": false
+    },
+    "flags": [
+     "zero_tools_model_only"
+    ]
+   },
+   "mock": {
+    "mode": {
+     "requested": "direct",
+     "effective": "direct",
+     "differs": false
+    },
+    "tools": {
+     "requested": [],
+     "visible": [],
+     "differs": false
+    },
+    "flags": [
+     "zero_tools_model_only"
+    ]
+   },
+   "mode_differs_equal": true,
+   "flags_equal": true
+  }
+ ]
+}

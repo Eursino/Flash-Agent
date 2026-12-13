@@ -1,0 +1,4 @@
+# FA-02 R1 MINOR-6 before probe @ 66a1f02
+# command: pytest tests/test_fa02_fix_r1.py::test_builder_documents_fa03_boundary
+E       AssertionError: assert 'FA-03' in 'Unified, side-effect-free conversation request construction....'
+1 failed in 0.47s

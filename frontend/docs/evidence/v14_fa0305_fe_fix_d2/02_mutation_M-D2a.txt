@@ -1,0 +1,192 @@
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/v14-fe
+
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > golden 锚点：后端提交与用例规模 3ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > 1024 1ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "1M" 1ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "262k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "384K" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "1.5M" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "1m" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "262K" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "1024" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > " 262k " 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > 0 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > -1024 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "0" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "0k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "1G" 1ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "abc" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "-1k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "  " 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > 1.5 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > true 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > false 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > null 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "1.5" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "1024.0" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "1e3" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > [1] 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > {"a":1} 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "999999999999999999999999k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "0.0000000000000000000000000001M" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "1.0000000000000000001M" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "123456789012345678901234567890k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "²" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "1²" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "１２３" 2ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "١٢٣" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "１２３k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "999999999999999999999999999999999999999999999999999999999999999 2ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "9223372036854775807" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "999999999999999999" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "9007199254740992" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > 9007199254740992 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "9007199254740991k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "9007199254740992k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "999999999999999999k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "0.5k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "1.5k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "0.0009765625M" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > parse_token_limit：BigInt 精确值 + 文案逐字 > "0.0001k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens=0 2ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens=-1 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens=1 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens=393216 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens=393217 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens="262k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens="1M" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens="1G" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens="abc" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens=1.5 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens=true 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens=null 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens=[] 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens={} 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens="²" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens="99999999999999999999999999999999999999999999999 1ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens="999999999999999999999999k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens="9223372036854775807" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens="9007199254740992k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > max_tokens=9007199254740992 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > context_window=2047 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > context_window=2048 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > context_window=1048576 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > context_window=1048577 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > context_window="1M" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > context_window="262k" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > context_window="1G" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > context_window=0 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > context_window=true 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > context_window="²" 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > validate_config_body(partial=True)：单条中文文案（MINOR-2 type 错抑制） > context_window="99999999999999999999999999999999999999999999999 1ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > normalize_token_units：归一结果 + 错误列表 + 不改入参 > case#0 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > normalize_token_units：归一结果 + 错误列表 + 不改入参 > case#1 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > normalize_token_units：归一结果 + 错误列表 + 不改入参 > case#2 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > normalize_token_units：归一结果 + 错误列表 + 不改入参 > case#3 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > normalize_token_units：归一结果 + 错误列表 + 不改入参 > case#4 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > normalize_token_units：归一结果 + 错误列表 + 不改入参 > case#5 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > normalize_token_units：归一结果 + 错误列表 + 不改入参 > case#6 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > normalize_token_units：归一结果 + 错误列表 + 不改入参 > case#7 1ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > normalize_token_units：归一结果 + 错误列表 + 不改入参 > case#8 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > MINOR-3：env 上限收紧 → 默认值跟随（后端 _token_default 同口径） > env#0 {} 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > MINOR-3：env 上限收紧 → 默认值跟随（后端 _token_default 同口径） > env#1 {"FA_CONFIG_MAX_OUTPUT_TOKENS":"512"} 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > MINOR-3：env 上限收紧 → 默认值跟随（后端 _token_default 同口径） > env#2 {"FA_CONFIG_MAX_OUTPUT_TOKENS":"1"} 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > MINOR-3：env 上限收紧 → 默认值跟随（后端 _token_default 同口径） > env#3 {"FA_CONFIG_MAX_INPUT_TOKENS":"4096"} 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > FE≡BE golden 对拍（后端 bd6bc94，v1.3 4MINOR 修复后） > MINOR-3：env 上限收紧 → 默认值跟随（后端 _token_default 同口径） > env#4 {"FA_CONFIG_MAX_INPUT_TOKENS":"1024"} 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > M-1 证伪：非法输入拒 + fail-closed（t_9bd98757 修复口径） > 常量同源：int64 上限与 18 位数字守卫 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > M-1 证伪：非法输入拒 + fail-closed（t_9bd98757 修复口径） > 非 ASCII 数字一律拒（²/全角/阿拉伯-印度数字），单条中文文案 1ms
+ ✓ tests/tokenUnitsGolden.test.ts > M-1 证伪：非法输入拒 + fail-closed（t_9bd98757 修复口径） > 4301 位数字串拒（旧版 Decimal InvalidOperation → 500 的证伪输入）：repr 截断 64 字符 1ms
+ ✓ tests/tokenUnitsGolden.test.ts > M-1 证伪：非法输入拒 + fail-closed（t_9bd98757 修复口径） > int64 边界：18 位放行、19 位拒、换算后溢出拒 0ms
+ ✓ tests/tokenUnitsGolden.test.ts > M-1 证伪：非法输入拒 + fail-closed（t_9bd98757 修复口径） > 1G/abc/-1k/空/空白 拒，文案与后端同源 1ms
+ ✓ tests/tokenUnitsGolden.test.ts > M-1 证伪：非法输入拒 + fail-closed（t_9bd98757 修复口径） > fail-closed：normalizeTokenUnits/coerceTokenLimit 对一切非法输入不抛异常 6ms
+ ✓ tests/tokenUnitsGolden.test.ts > M-1 证伪：非法输入拒 + fail-closed（t_9bd98757 修复口径） > MINOR-2：token 字段类型错只发单条中文（无英文 type 错叠加） 1ms
+ ✓ tests/tokenUnitsGolden.test.ts > M-1 证伪：非法输入拒 + fail-closed（t_9bd98757 修复口径） > 单位输入表单接受 + 归一后大小比较（300k > 262k 拒，均在 393216 上限内） 2ms
+ ✓ tests/tokenUnitsGolden.test.ts > M-1 证伪：非法输入拒 + fail-closed（t_9bd98757 修复口径） > env 收紧后 schema 上限与默认值同步（512 上限：600 拒、默认 512） 0ms
+ ✓ tests/secretReferrers.test.ts > DEF-016 GET /secrets/{id}/referrers —— 契约形状 > 信封与键形逐字镜像 OpenAPI（DataEnvelope / SecretReferrersOut / SecretReferrerOut） 38ms
+ ✓ tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > K/M 单位字符串落库为 int（262k→268288、1M→1048576、384K→393216） 34ms
+ × tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > 非法单位 400 INVALID_PROVIDER_OPTION + 单条中文文案（1G/²/超大值） 19ms
+   → expected 'VALIDATION_ERROR' to be 'INVALID_PROVIDER_OPTION' // Object.is equality
+ × tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：越界（max_tokens 超上限，合法整数）→ 400 INVALID_PROVIDER_OPTION 12ms
+   → expected 'VALIDATION_ERROR' to be 'INVALID_PROVIDER_OPTION' // Object.is equality
+ × tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：PATCH token 族同样 → 400 INVALID_PROVIDER_OPTION 24ms
+   → expected 'VALIDATION_ERROR' to be 'INVALID_PROVIDER_OPTION' // Object.is equality
+ ✓ tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：非 token 族（name 为空）→ 仍 400 VALIDATION_ERROR（按实机分派，非一刀切） 10ms
+ ✓ tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：token + 非 token 混合 → VALIDATION_ERROR（Pydantic 先于服务层） 11ms
+ ✓ tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > env 收紧时 mock 默认值跟随（output=512：缺省 max_tokens 落库 512） 10ms
+ ✓ tests/secretReferrers.test.ts > DEF-016 GET /secrets/{id}/referrers —— 契约形状 > sec-wecom：无显式绑定，但经 secret_ref_id 被 chan-wecom 引用（人类实测缺陷场景） 51ms
+ ✓ tests/secretReferrers.test.ts > DEF-016 GET /secrets/{id}/referrers —— 契约形状 > sec-provider：2 条 provider 引用，按 name 升序（镜像 list_referrers 排序） 21ms
+ ✓ tests/secretReferrers.test.ts > DEF-016 GET /secrets/{id}/referrers —— 契约形状 > sec-mcp：1 条 mcp 引用；sec-unused：两来源皆空（可安全删除分支） 62ms
+ ✓ tests/secretReferrers.test.ts > DEF-016 GET /secrets/{id}/referrers —— 契约形状 > 类型序优先于 name：provider 排在 mcp 之前（即使 mcp 名称字典序更前） 66ms
+ ✓ tests/secretReferrers.test.ts > DEF-016 GET /secrets/{id}/referrers —— 契约形状 > 未知密钥 → 404 SECRET_NOT_FOUND「密钥不存在」（逐字镜像后端） 14ms
+ ✓ tests/secretReferrers.test.ts > DEF-016 删除守卫 —— 与 referrers 查询同源 > 仅有配置引用（无绑定）→ 409 SECRET_IN_USE，details.references 与 GET 逐条一致 113ms
+ ✓ tests/secretReferrers.test.ts > DEF-016 删除守卫 —— 与 referrers 查询同源 > 有显式绑定 → 绑定分支优先：409「密钥仍被资源绑定，先解除绑定再删除」details.bindings=2 65ms
+ ✓ tests/secretReferrers.test.ts > DEF-016 删除守卫 —— 与 referrers 查询同源 > 两来源皆空 → 删除成功；随后 referrers 查询 404 92ms
+ ✓ tests/secretReferrers.test.ts > DEF-016 删除守卫 —— 与 referrers 查询同源 > 删除未知密钥 → 404 SECRET_NOT_FOUND（旧 mock 的 NOT_FOUND 码不得再现） 65ms
+ ✓ tests/secretReferrers.test.ts > DEF-016 权限 —— secrets:read（镜像后端端点守卫） > viewer 无 secrets:read → GET referrers 403 FORBIDDEN 22ms
+ ✓ tests/secretReferrers.test.ts > D2-INFO-2 POST /secret-bindings —— 绑定目标密钥不存在 > 未知 secret_id → 404 SECRET_NOT_FOUND（实机口径，非 400 VALIDATION_ERROR） 14ms
+ ✓ tests/secretReferrers.test.ts > D2-INFO-2 POST /secret-bindings —— 绑定目标密钥不存在 > 对照：已存在密钥 → 绑定成功（证明上一条非全局失败） 40ms
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  3 failed | 120 passed (123)
+   Start at  11:55:14
+   Duration  2.54s (transform 1.18s, setup 0ms, import 2.10s, tests 1.00s, environment 1.08s)
+
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/tokenUnitsGolden.test.ts tests/secretReferrers.test.ts --reporter=verbose
+(node:29351) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:29350) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > 非法单位 400 INVALID_PROVIDER_OPTION + 单条中文文案（1G/²/超大值）
+AssertionError: expected 'VALIDATION_ERROR' to be 'INVALID_PROVIDER_OPTION' // Object.is equality
+
+Expected: "INVALID_PROVIDER_OPTION"
+Received: "VALIDATION_ERROR"
+
+ ❯ tests/tokenUnitsGolden.test.ts:272:25
+    270|       // D2-MINOR-1（t_da705439）：token 单位/越界族按后端实机走 INVALID_PROVIDER_OP…
+    271|       // （resource_service.py::_token_limit :448 解析失败 / :452-455 越界），非…
+    272|       expect(err?.code).toBe('INVALID_PROVIDER_OPTION')
+       |                         ^
+    273|       expect(String(err?.details.max_tokens)).toContain(
+    274|         v === '9007199254740992k' ? TOO_LARGE_MSG : INVALID_MSG,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：越界（max_tokens 超上限，合法整数）→ 400 INVALID_PROVIDER_OPTION
+AssertionError: expected 'VALIDATION_ERROR' to be 'INVALID_PROVIDER_OPTION' // Object.is equality
+
+Expected: "INVALID_PROVIDER_OPTION"
+Received: "VALIDATION_ERROR"
+
+ ❯ tests/tokenUnitsGolden.test.ts:292:23
+    290|     expect(err).toBeInstanceOf(ApiError)
+    291|     expect(err?.status).toBe(400)
+    292|     expect(err?.code).toBe('INVALID_PROVIDER_OPTION')
+       |                       ^
+    293|     expect(String(err?.details.max_tokens)).toContain('必须在')
+    294|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  tests/tokenUnitsGolden.test.ts > mock preset 落库归一 ≡ validate_provider_options::_token_limit（MSW 端到端） > D2-MINOR-1：PATCH token 族同样 → 400 INVALID_PROVIDER_OPTION
+AssertionError: expected 'VALIDATION_ERROR' to be 'INVALID_PROVIDER_OPTION' // Object.is equality
+
+Expected: "INVALID_PROVIDER_OPTION"
+Received: "VALIDATION_ERROR"
+
+ ❯ tests/tokenUnitsGolden.test.ts:308:23
+    306|     expect(err).toBeInstanceOf(ApiError)
+    307|     expect(err?.status).toBe(400)
+    308|     expect(err?.code).toBe('INVALID_PROVIDER_OPTION')
+       |                       ^
+    309|     expect(String(err?.details.max_tokens)).toContain(INVALID_MSG)
+    310|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+

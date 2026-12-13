@@ -43,8 +43,8 @@ class StrictModelBudget:
         max_tool_rounds: int,
         max_recovery_calls: int,
     ) -> None:
-        if max_model_calls < 1:
-            raise ValueError("max_model_calls 必须 >= 1")
+        if max_model_calls < 0:
+            raise ValueError("max_model_calls 不能为负数")
         if max_tool_rounds < 0 or max_recovery_calls < 0:
             raise ValueError("预算上限不能为负数")
         self.max_model_calls = max_model_calls

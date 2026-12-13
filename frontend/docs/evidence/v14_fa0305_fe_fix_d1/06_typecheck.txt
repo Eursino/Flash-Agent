@@ -1,0 +1,4 @@
+### typecheck 2026-12-13T11:30:29Z
+npm notice run flash-agent-frontend@0.1.0 typecheck
+npm notice run vue-tsc --noEmit
+TYPECHECK_RC=0

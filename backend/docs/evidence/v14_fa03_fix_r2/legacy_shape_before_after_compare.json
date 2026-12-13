@@ -1,0 +1,98 @@
+{
+  "after_leaf_count": 26,
+  "after_raw_sha256": "a7606b74462d2a984a52dda85ef70ff4e1138174c24ae24db69eee2a12c5a671",
+  "after_top_level_key_count": 23,
+  "after_without_timing_sha256": "b56301fd737837355db6826868eef4b1beed4c6986e14bc1056e21263932cd90",
+  "before_leaf_count": 50,
+  "before_raw_sha256": "ffb58f684543f64d2d0ed69d3410cf391e039fd610a964a0d89a15598953a470",
+  "before_top_level_key_count": 29,
+  "before_without_timing_sha256": "864b8e4ae4b4c1ea1892de56bf64cb84eaaaed29ac190846276cba2e43783f2b",
+  "comparison_scope": "complete result dict; exact timing leaves excluded from equality",
+  "equal": false,
+  "hard_diff_count": 0,
+  "hard_diffs": [],
+  "missing_timing_leaves": [],
+  "only_in_after": [],
+  "only_in_before": [
+    "differences.budget.differs",
+    "differences.budget.effective.max_model_calls",
+    "differences.budget.effective.max_recovery_calls",
+    "differences.budget.effective.max_tool_rounds",
+    "differences.budget.requested.max_model_calls",
+    "differences.budget.requested.max_recovery_calls",
+    "differences.budget.requested.max_tool_rounds",
+    "differences.flags.0",
+    "differences.mode.differs",
+    "differences.mode.effective",
+    "differences.mode.requested",
+    "differences.profile.differs",
+    "differences.profile.effective",
+    "differences.profile.requested",
+    "differences.tools.differs",
+    "differences.tools.requested",
+    "differences.tools.visible",
+    "display_note",
+    "effective_budget.max_model_calls",
+    "effective_budget.max_recovery_calls",
+    "effective_budget.max_tool_rounds",
+    "model_source",
+    "visible_tools",
+    "zero_tool_reason"
+  ],
+  "only_top_level_in_after": [],
+  "only_top_level_in_before": [
+    "differences",
+    "display_note",
+    "effective_budget",
+    "model_source",
+    "visible_tools",
+    "zero_tool_reason"
+  ],
+  "timing_diff_count": 4,
+  "timing_diffs": [
+    {
+      "after": 123,
+      "before": 126,
+      "path": "elapsed_ms"
+    },
+    {
+      "after": 120,
+      "before": 123,
+      "path": "total_ms"
+    },
+    {
+      "after": 117,
+      "before": 120,
+      "path": "ttft_ms"
+    },
+    {
+      "after": 117,
+      "before": 120,
+      "path": "ttfv_ms"
+    }
+  ],
+  "timing_leaf_paths_excluded": [
+    "elapsed_ms",
+    "total_ms",
+    "ttft_ms",
+    "ttfv_ms"
+  ],
+  "timing_leaf_presence": {
+    "elapsed_ms": {
+      "after": true,
+      "before": true
+    },
+    "total_ms": {
+      "after": true,
+      "before": true
+    },
+    "ttft_ms": {
+      "after": true,
+      "before": true
+    },
+    "ttfv_ms": {
+      "after": true,
+      "before": true
+    }
+  }
+}

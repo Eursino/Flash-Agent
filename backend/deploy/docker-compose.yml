@@ -24,16 +24,33 @@ x-config-token-env: &config-token-env
   FA_CONFIG_MAX_INPUT_TOKENS: ${FA_CONFIG_MAX_INPUT_TOKENS:-1048576}
   FA_CONFIG_MAX_OUTPUT_TOKENS: ${FA_CONFIG_MAX_OUTPUT_TOKENS:-393216}
 
+# 构建源默认值：与 deploy/Dockerfile.* 同源；运维可用 FA_* 环境变量覆盖。
+x-build-args: &build-args
+  BASE_IMAGE: ${FA_BASE_IMAGE:-dockerproxy.net/library/python:3.13-slim}
+  PIP_INDEX: ${FA_PIP_INDEX:-https://mirrors.aliyun.com/pypi/simple}
+  PIP_TRUSTED_HOST: ${FA_PIP_TRUSTED_HOST:-mirrors.aliyun.com}
+  FA_BUILD_VERSION: ${FA_BUILD_VERSION:-}
+
+x-console-build: &console-build
+  context: ..
+  dockerfile: deploy/Dockerfile.console
+  args:
+    <<: *build-args
+    APT_MIRROR: ${FA_APT_MIRROR:-https://mirrors.aliyun.com}
+    PGDG_MIRROR: ${FA_PGDG_MIRROR:-https://mirrors.cloud.tencent.com/postgresql/repos/apt}
+    PGDG_KEY_URL: ${FA_PGDG_KEY_URL:-https://mirrors.cloud.tencent.com/postgresql/repos/apt/ACCC4CF8.asc}
+    PG_MAJOR: ${FA_PG_MAJOR:-16}
+
 services:
   # PostgreSQL 16 + pgvector（唯一数据库服务）
-  # - 镜像与部署文档一致：pgvector/pgvector:pg16（PG 16 + vector 扩展预编译）
+  # - 默认镜像与部署文档一致：dockerproxy.net/pgvector/pgvector:pg16（国内加速路径）
   # - 初始化脚本 deploy/postgres/initdb/01_extensions.sql 建 vector 扩展（Console 启动
   #   预检 REQUIRED_EXTENSIONS=('vector',) 会 fail-closed，缺扩展容器直接起不来）
   # - 数据在命名卷 postgres-data（本地盘）。**不要**把它落到 NFS/SMB：PG 依赖本地
   #   fsync/文件锁语义，网络盘会带来数据损坏风险（与 v1.0 SQLite 硬约束同源）
   # - 口令经 ${FA_PG_PASSWORD:?} 强制注入，绝不会以空口令启动
   postgres:
-    image: ${FA_PG_IMAGE:-pgvector/pgvector:pg16}
+    image: ${FA_PG_IMAGE:-dockerproxy.net/pgvector/pgvector:pg16}
     # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起（人工 `docker stop` 后不再拉起）
     restart: unless-stopped
     security_opt:
@@ -72,9 +89,7 @@ services:
       retries: 10
 
   console:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile.console
+    build: *console-build
     <<: *common-security
     # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起
     restart: unless-stopped
@@ -124,9 +139,7 @@ services:
       retries: 5
 
   mock-llm:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile.console
+    build: *console-build
     <<: *common-security
     # D4（v1.1.1）：依赖服务同样自动拉起（mock 仅开发/验收拓扑）
     restart: unless-stopped
@@ -146,9 +159,7 @@ services:
       retries: 5
 
   mock-mcp:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile.console
+    build: *console-build
     <<: *common-security
     # D4（v1.1.1）：依赖服务同样自动拉起（mock 仅开发/验收拓扑）
     restart: unless-stopped
@@ -169,6 +180,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.runtime
+      args: *build-args
     <<: *common-security
     # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起
     restart: unless-stopped
@@ -216,6 +228,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.node
+      args: *build-args
     <<: *common-security
     # D4（v1.1.1）：宿主重启 / 容器异常退出后自动拉起
     restart: unless-stopped

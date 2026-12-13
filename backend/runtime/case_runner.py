@@ -138,6 +138,26 @@ async def run_preset_case(
     assertions = evaluate_expectations(case.get("expectations") or [], ctx)
     passed = bool(assertions) and all(item["ok"] for item in assertions)
     failures = [item for item in assertions if not item["ok"]]
+    from runtime.task_result import evaluate_task
+    technical_passed = result.succeeded
+    assertion = case.get("business_assertion")
+    business = evaluate_task(result, assertion=assertion if isinstance(assertion, dict) else None,
+                             technical_passed=technical_passed)
+    expected_states = {
+        str(item.get("value")) for item in case.get("expectations") or []
+        if str(item.get("name") or "").startswith("state") and item.get("value") is not None
+    }
+    negative = bool(case.get("negative")) or bool(expected_states - {"completed", "succeeded"}) or any(
+        str(item.get("name") or "").startswith("stop_reason")
+        and str(item.get("value") or "") not in {"completed", "stop"}
+        for item in case.get("expectations") or []
+    )
+    if isinstance(assertion, dict) and not negative:
+        passed = passed and technical_passed and business["task_status"] == "success"
+        failures = [item for item in assertions if not item["ok"]]
+        if business["task_status"] != "success":
+            failures.append({"name": "business_assertion", "ok": False,
+                             "actual": business["task_status"], "expected": "success"})
 
     errors = list(ctx["errors"])
     if plan.blocked:
@@ -172,6 +192,9 @@ async def run_preset_case(
         "finish_reason": "stop" if passed else result.stop_reason.value,
         "state": result.state.value,
         "stop_reason": result.stop_reason.value,
+        "model_finish_reason": result.model_finish_reason,
+        "technical_passed": technical_passed,
+        **business,
         "engine": result.engine,
         "tools_used": list(result.tools_used),
         "test_session_id": run_request.session_key,
@@ -192,6 +215,8 @@ async def run_preset_case(
             "assertions_passed": len(assertions) - len(failures),
             "run_state": result.state.value,
             "stop_reason": result.stop_reason.value,
+            "technical_passed": technical_passed,
+            **business,
             "tools_used": list(result.tools_used),
             "tool_results": [
                 {

@@ -938,6 +938,8 @@ export type TestLevel = 'health' | 'provider' | 'mcp' | 'agent_e2e' | 'release_s
 export type TestStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'timed_out' | 'cancelled'
 /** 后端仅支持 read_only / mock_write_tools（deny_write 未实现） */
 export type ToolPolicy = 'read_only' | 'mock_write_tools'
+/** [WIRE] FA-03 普通 L4 执行口径；省略时保持旧客户端行为。 */
+export type ExecutionProfile = 'runtime_equivalent' | 'explicit'
 
 /** [WIRE] 创建测试（TestCreate，B-10：客户端必须携带 Idempotency-Key） */
 export type CreateTestRequest = S['TestCreate']
@@ -960,9 +962,77 @@ export interface TestMetrics {
   [key: string]: unknown
 }
 
+/** [WIRE] FA-05 业务进度取值（镜像后端 runtime/task_result.py TASK_STATUSES）。
+ *  后端对未知枚举原样透传、不重分类（fa05 MINOR-3），故联合保留 string。 */
+export type TaskStatus = 'success' | 'partial' | 'failed' | 'pending_approval' | 'unknown'
+/** [WIRE] FA-05 判定依据（镜像 EVALUATION_BASES；无可靠判据时为 unverified） */
+export type EvaluationBasis = 'assertion' | 'tool_evidence' | 'unverified'
+
+/** [FE] FA-05 业务结果字段（契约里落在 result JSONB 泛型内，此处补显式类型）。
+ *  - 旧记录/等价 L4 缺这些键时，后端 serialize() 以 business_result_view 投影
+ *    unknown / not_evaluated / unverified / [] 兜底（console/services/test_service.py）；
+ *  - technical_passed 是 L4 原有技术判据，与业务 passed 分离（规格 §4.2）。 */
+export interface TestBusinessResult {
+  task_status?: TaskStatus | string | null
+  /** 受控原因码（missing_required_result / answer_mismatch / no_business_assertion …） */
+  task_reason?: string | null
+  evaluation_basis?: EvaluationBasis | string | null
+  /** 未完成的必要步骤（工具名），空数组表示无缺失 */
+  missing_steps?: string[] | null
+  /** 技术判据（L4 原有判据），业务断言绑定后 passed = technical_passed ∧ 业务成功 */
+  technical_passed?: boolean | null
+  /** 每次模型请求的原始结束原因（stop / tool_calls / length / 空=未收到结束帧） */
+  model_finish_reason?: string | null
+}
+
+/** [FE] FA-03 有效预算（runtime/test_executor.py::_resolved_budget） */
+export interface EffectiveBudget {
+  max_model_calls?: number | null
+  max_tool_rounds?: number | null
+  max_recovery_calls?: number | null
+  [key: string]: unknown
+}
+
+/** [FE] FA-03 差异条目（requested vs effective/visible + differs 标记） */
+export interface DifferenceEntry {
+  requested?: unknown
+  effective?: unknown
+  visible?: unknown
+  differs?: boolean
+  fallback_reason?: string | null
+  [key: string]: unknown
+}
+
+/** [FE] FA-03 实际执行与请求差异（runtime/test_executor.py::_execution_differences） */
+export interface ExecutionDifferences {
+  mode?: DifferenceEntry
+  tools?: DifferenceEntry
+  budget?: DifferenceEntry
+  profile?: DifferenceEntry
+  engine?: DifferenceEntry
+  /** mode_from_config / tools_filtered / budget_clamped / zero_tools_model_only … */
+  flags?: string[]
+  [key: string]: unknown
+}
+
+/** [FE] FA-03 实际 Profile 摘要（runtime/equivalent_l4.py::_profile_summary，脱敏：
+ *  只含 id/版本/摘要与提示词长度，不含 Profile 正文） */
+export interface ProfileSummary {
+  profile_id?: string | null
+  version?: string | number | null
+  digest?: string | null
+  prompt_hash?: string | null
+  prompt_chars?: number | null
+  prompt_tokens?: number | null
+  sha256?: string | null
+  chars?: number | null
+  tokens?: number | null
+  [key: string]: unknown
+}
+
 /** [FE] 测试结果（镜像后端 apply_result 实际写入键；errors 为 string[]。
  *  后端不返回 trace/checks/tools/final_answer/baseline_diff —— UI 显式降级，M-08） */
-export interface TestResult {
+export interface TestResult extends TestBusinessResult {
   passed?: boolean | null
   finish_reason?: string | null
   state?: string | null
@@ -971,6 +1041,20 @@ export interface TestResult {
   engine?: string | null
   summary?: string
   test_session_id?: string | null
+  /** FA-03：实际执行口径；旧记录可能缺失。 */
+  execution_profile?: ExecutionProfile | null
+  /** preset=fixed fixture，runtime=真实 Provider 调用。 */
+  model_source?: 'fixture' | 'runtime' | null
+  /** 实际 Profile/配置/工具/预算与请求差异，均为脱敏摘要。 */
+  profile?: ProfileSummary | null
+  config_snapshot?: Record<string, unknown> | null
+  tool_catalog?: Record<string, unknown> | null
+  visible_tools?: string[] | null
+  effective_budget?: EffectiveBudget | null
+  differences?: ExecutionDifferences | null
+  zero_tool_reason?: string | null
+  display_note?: string | null
+  conversation?: Record<string, unknown> | null
   /** save_transcript opt-in 时的脱敏摘要 */
   transcript?: unknown
   [key: string]: unknown

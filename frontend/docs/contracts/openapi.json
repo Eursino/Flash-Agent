@@ -9101,6 +9101,21 @@
             "title": "Dry Run",
             "type": "boolean"
           },
+          "execution_profile": {
+            "anyOf": [
+              {
+                "enum": [
+                  "runtime_equivalent",
+                  "explicit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Profile"
+          },
           "level": {
             "enum": [
               "health",
@@ -9113,14 +9128,20 @@
             "type": "string"
           },
           "mode": {
-            "default": "fast_tool",
-            "enum": [
-              "direct",
-              "fast_tool",
-              "complex"
+            "anyOf": [
+              {
+                "enum": [
+                  "direct",
+                  "fast_tool",
+                  "complex"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Mode",
-            "type": "string"
+            "title": "Mode"
           },
           "profile_id": {
             "anyOf": [
@@ -9144,6 +9165,15 @@
             "default": false,
             "title": "Save Transcript",
             "type": "boolean"
+          },
+          "synthetic_history": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 20,
+            "title": "Synthetic History",
+            "type": "array"
           },
           "timeout_seconds": {
             "default": 40,

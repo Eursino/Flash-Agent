@@ -18,6 +18,7 @@ from runtime.comparison import Comparison, compare_engines
 from runtime.dry_run import DryRunToolExecutor, summarize_tool_results
 from runtime.flash_runner import FlashRunner
 from runtime.mcp_client import McpError, McpHttpClient
+from runtime.modes import resolve_policy
 from runtime.provider import ChatProvider, OpenAICompatibleProvider
 from runtime.provider_credentials import (
     SecretLookup,
@@ -33,12 +34,123 @@ from runtime.tool_runtime import (
 )
 from runtime.tool_selector import ToolSelector
 from runtime.types import ExecutionMode, RunRequest, ToolCall, ToolResult, ToolSpec
+from shared.protocols import tests as tests_protocol
 from shared.protocols.config_schema import config_errors
 from shared.protocols.providers import coerce_token_limit
 from shared.protocols.runner_policy import RUNNER_POLICY_FIELDS, visible_tools_limit
 from shared.protocols.tests import TestLevel
 
 RUNTIME_VERSION = "0.1.0"
+EXECUTION_PROFILES = getattr(tests_protocol, "EXECUTION_PROFILES", ("runtime_equivalent", "explicit"))
+
+
+def _failure_payload(code: str, message: str, **extra: Any) -> dict[str, Any]:
+    """Structured test failure without exposing exception internals to callers."""
+    return {
+        "status": "failed",
+        "passed": False,
+        "errors": [f"{code}: {message}"],
+        "error_code": code,
+        "summary": message,
+        "finish_reason": code.lower(),
+        "model_calls": 0,
+        "tool_rounds": 0,
+        **extra,
+    }
+
+
+def _resolved_budget(run_request: RunRequest) -> dict[str, int]:
+    policy = resolve_policy(
+        run_request.mode,
+        max_model_calls=run_request.max_model_calls,
+        max_tool_rounds=run_request.max_tool_rounds,
+        max_recovery_calls=run_request.max_recovery_calls,
+    )
+    return {
+        "max_model_calls": policy.max_model_calls,
+        "max_tool_rounds": policy.max_tool_rounds,
+        "max_recovery_calls": policy.max_recovery_calls,
+    }
+
+
+def _execution_differences(
+    request: dict[str, Any],
+    run_request: RunRequest,
+    *,
+    visible_tools: list[str],
+    effective_budget: dict[str, int],
+    profile: dict[str, Any] | None = None,
+    provider_injected: bool = False,
+    engine_requested: str | None = None,
+    engine_actual: str | None = None,
+    fallback_reason: str | None = None,
+) -> dict[str, Any]:
+    """Explain how the actual isolated run differs from the caller's request."""
+    requested_tools = [
+        str(item.get("name") or "")
+        for item in request.get("tools") or []
+        if isinstance(item, dict) and item.get("name")
+    ]
+    policy_request = request.get("runner_policy") or {}
+    requested_budget = {
+        key: request.get(key, policy_request.get(key))
+        for key in ("max_model_calls", "max_tool_rounds", "max_recovery_calls")
+    }
+    requested_mode = request.get("mode")
+    requested_profile = request.get("profile_id")
+    effective_profile = (profile or {}).get("profile_id")
+    flags: list[str] = []
+    if requested_mode is None:
+        flags.append("mode_from_config")
+    if requested_tools != visible_tools:
+        flags.append("tools_filtered")
+    if not requested_tools and visible_tools:
+        flags.append("tools_from_config")
+    if any(
+        value is not None and value != effective_budget[key]
+        for key, value in requested_budget.items()
+    ):
+        flags.append("budget_clamped")
+    if requested_profile != effective_profile:
+        flags.append("profile_from_config" if requested_profile is None else "profile_mismatch")
+    if not requested_tools and not visible_tools:
+        flags.append("zero_tools_model_only")
+    if provider_injected:
+        flags.append("provider_injected")
+    differences = {
+        "mode": {
+            "requested": requested_mode,
+            "effective": run_request.mode.value,
+            "differs": requested_mode is not None and requested_mode != run_request.mode.value,
+        },
+        "tools": {
+            "requested": requested_tools,
+            "visible": list(visible_tools),
+            "differs": requested_tools != visible_tools,
+        },
+        "budget": {
+            "requested": requested_budget,
+            "effective": dict(effective_budget),
+            "differs": any(
+                value is not None and value != effective_budget[key]
+                for key, value in requested_budget.items()
+            ),
+        },
+        "profile": {
+            "requested": requested_profile,
+            "effective": effective_profile,
+            "differs": requested_profile != effective_profile,
+        },
+        "flags": flags,
+    }
+    if engine_requested is not None:
+        differences["engine"] = {
+            "requested": engine_requested,
+            "effective": engine_actual,
+            "fallback_reason": fallback_reason,
+            "differs": engine_requested != engine_actual or bool(fallback_reason),
+        }
+    return differences
 
 
 class RuntimeTestExecutor:
@@ -66,10 +178,22 @@ class RuntimeTestExecutor:
         level = str(request.get("level") or TestLevel.AGENT_E2E.value)
         timeout = float(request.get("timeout_seconds") or 40)
         started = time.monotonic()
+        execution_profile = request.get("execution_profile")
+        if execution_profile is not None and execution_profile not in EXECUTION_PROFILES:
+            payload = _failure_payload(
+                "EXECUTION_PROFILE_INVALID",
+                f"execution_profile 必须是 {list(EXECUTION_PROFILES)}",
+                execution_profile=execution_profile,
+            )
+            payload["level"] = level
+            payload["elapsed_ms"] = int((time.monotonic() - started) * 1000)
+            return payload
+        model_source = "runtime"
         try:
             # TEST-004：预置用例优先（用例自带场景/断言，参数已由 Console 预填）。
             case = self.resolve_case(request)
             if case is not None:
+                model_source = "fixture"
                 payload = await self._run_case(request, case, timeout)
             elif level == TestLevel.HEALTH.value:
                 payload = self._health(level)
@@ -77,6 +201,10 @@ class RuntimeTestExecutor:
                 payload = await self._provider_check(request, timeout)
             elif level == TestLevel.MCP.value:
                 payload = await self._mcp_check(request, timeout)
+            elif execution_profile == "runtime_equivalent":
+                from runtime.equivalent_l4 import run_equivalent_l4
+
+                payload = await run_equivalent_l4(self, request, timeout)
             else:
                 payload = await self._agent_run(request, timeout)
         except Exception as exc:  # 结构化失败，不抛给控制通道
@@ -87,10 +215,16 @@ class RuntimeTestExecutor:
                 "summary": "测试执行异常",
                 "model_calls": 0,
                 "tool_rounds": 0,
+                "model_source": model_source,
             }
+            if execution_profile is not None:
+                payload["execution_profile"] = execution_profile
             if self._last_provider_auth:
                 # 401 类失败的排障关键：密钥来自哪个引用/来源（不含明文）。
                 payload["provider_auth"] = dict(self._last_provider_auth)
+        if execution_profile is not None:
+            payload.setdefault("execution_profile", execution_profile)
+            payload.setdefault("model_source", model_source)
         payload.setdefault("level", level)
         payload["elapsed_ms"] = int((time.monotonic() - started) * 1000)
         return payload
@@ -122,6 +256,9 @@ class RuntimeTestExecutor:
             mcp_url=self.mcp_url,
             timeout=timeout,
         )
+        payload["model_source"] = "fixture"
+        if request.get("execution_profile") is not None:
+            payload["execution_profile"] = request["execution_profile"]
         detail = dict(payload.get("case") or {})
         detail["runtime_version"] = RUNTIME_VERSION
         # 用例结论可能「通过」而底层 run 是 timeout/failed（例如工具超时用例），
@@ -353,7 +490,7 @@ class RuntimeTestExecutor:
             max_tokens=coerce_token_limit((config.get("provider") or {}).get("max_tokens"), 1024),
             timeout_seconds=timeout,
             session_key=str(request.get("test_session_id") or ""),
-            metadata={"test": True},
+            metadata={"test": True, "business_assertion": request.get("business_assertion")},
         )
         comparison: Comparison | None = None
         try:
@@ -386,6 +523,8 @@ class RuntimeTestExecutor:
                 "summary": "对比执行的所有引擎均不可用",
             }
         trace = result.trace
+        visible_tools = [spec.name for spec in selector.select(run_request.tool_specs)]
+        effective_budget = _resolved_budget(run_request)
         payload = {
             "status": "succeeded" if result.succeeded else "failed",
             "passed": False,
@@ -401,6 +540,7 @@ class RuntimeTestExecutor:
             "finish_reason": "stop" if result.succeeded else result.stop_reason.value,
             "state": result.state.value,
             "stop_reason": result.stop_reason.value,
+            "model_finish_reason": result.model_finish_reason,
             "engine": result.engine,
             "dry_run": dry_run,
             # MAJOR-3：对比请求没给 dry_run 时被强制为 Dry Run —— 如实回执，不静默改语义。
@@ -413,6 +553,21 @@ class RuntimeTestExecutor:
                 (config.get("provider") or {}), key_source, resolved=bool(api_key)
             ),
         }
+        if request.get("execution_profile") is not None:
+            payload["execution_profile"] = request["execution_profile"]
+            payload["model_source"] = "runtime"
+            payload["visible_tools"] = visible_tools
+            payload["effective_budget"] = effective_budget
+            payload["differences"] = _execution_differences(
+                request,
+                run_request,
+                visible_tools=visible_tools,
+                effective_budget=effective_budget,
+                provider_injected=self._provider_factory is not None,
+            )
+            if not visible_tools:
+                payload["zero_tool_reason"] = "model_only"
+                payload["display_note"] = "本次仅测模型回复"
         if dry_run:
             payload["dry_run_summary"] = summarize_tool_results(
                 result.tool_results, unverified_tools=semantics.unverified
@@ -420,22 +575,30 @@ class RuntimeTestExecutor:
         if comparison is not None:
             payload["comparison"] = comparison.summary()
         budget_model = runner_conf.get("max_model_calls") or 2
-        passed = (
+        technical_passed = (
             result.succeeded
             and trace.model_calls >= 1
             and trace.model_calls <= int(budget_model)
             and bool((result.final_content or "").strip())
         )
-        payload["passed"] = passed
-        if not passed and not payload["errors"]:
-            payload["errors"] = ["测试判据未满足（完成度/预算/可见答案）"]
+        from runtime.task_result import evaluate_task
+        assertion = request.get("business_assertion")
+        business = evaluate_task(result, assertion=assertion if isinstance(assertion, dict) else None,
+                                 technical_passed=technical_passed)
+        payload["technical_passed"] = technical_passed
+        payload.update(business)
+        payload["passed"] = technical_passed and (
+            business["task_status"] == "success" if isinstance(assertion, dict) else True
+        )
+        if not payload["passed"] and not payload["errors"]:
+            payload["errors"] = ["测试判据未满足（完成度/预算/可见答案/业务断言）"]
         self.store.record_execution(
             model_calls=trace.model_calls,
             tool_rounds=trace.tool_rounds,
             ttft_ms=trace.ttft_ms,
             ttfv_ms=trace.ttfv_ms,
             total_ms=trace.total_ms,
-            success=passed,
+            success=payload["passed"],
             recovery_calls=trace.recovery_calls,
             dry_run=dry_run,
         )

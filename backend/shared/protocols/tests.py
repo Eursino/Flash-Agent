@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from enum import Enum
+from typing import Any
 
 
 class TestLevel(str, Enum):
@@ -39,6 +40,41 @@ TOOL_POLICIES: tuple[str, ...] = (TOOL_POLICY_MOCK_WRITE, TOOL_POLICY_READ_ONLY)
 #: FR-013：可对比的 Runner 引擎（与 ``runtime.runner_factory.VALID_ENGINES`` 同源语义）。
 #: 这里是 Console↔Runtime 的请求契约，不要在两端各写一份字面量。
 COMPARABLE_ENGINES: tuple[str, ...] = ("flash", "native")
+
+#: FA-03：测试请求可选执行口径；``runtime_equivalent`` 必须使用 Runtime 已应用配置快照。
+EXECUTION_PROFILES: tuple[str, ...] = ("runtime_equivalent", "explicit")
+RUNTIME_EQUIVALENT_CAPABILITY = "test_execution_profile"
+SYNTHETIC_HISTORY_MAX_MESSAGES = 20
+SYNTHETIC_HISTORY_MAX_CONTENT = 4000
+
+
+def normalize_synthetic_history(history: Any) -> list[dict[str, str]]:
+    """Validate and canonicalize synthetic chat history from untrusted callers."""
+    if not isinstance(history, list):
+        raise ValueError("synthetic_history 必须是数组")
+    if len(history) > SYNTHETIC_HISTORY_MAX_MESSAGES:
+        raise ValueError(
+            f"synthetic_history 最多 {SYNTHETIC_HISTORY_MAX_MESSAGES} 条"
+        )
+    normalized: list[dict[str, str]] = []
+    for index, item in enumerate(history):
+        if not isinstance(item, dict):
+            raise ValueError(f"synthetic_history[{index}] 必须是对象")
+        role = item.get("role")
+        content = item.get("content")
+        if not isinstance(role, str) or role not in ("user", "assistant"):
+            raise ValueError(
+                f"synthetic_history[{index}].role 只能是 user/assistant"
+            )
+        if not isinstance(content, str):
+            raise ValueError(f"synthetic_history[{index}].content 必须是字符串")
+        if len(content) > SYNTHETIC_HISTORY_MAX_CONTENT:
+            raise ValueError(
+                f"synthetic_history[{index}].content 最多 "
+                f"{SYNTHETIC_HISTORY_MAX_CONTENT} 字符"
+            )
+        normalized.append({"role": role, "content": content})
+    return normalized
 
 
 def test_session_id(*, runtime_id: str, run_id: str) -> str:

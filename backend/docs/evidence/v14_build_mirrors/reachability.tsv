@@ -1,0 +1,19 @@
+measured_at_utc	2026-12-13T13:01:39Z
+label	url	http_code	time_total_s	size_download	content_type	effective_url
+registry_python
+manifest_initial	200	3.686102	10373	https://dockerproxy.net/v2/library/python/manifests/3.13-slim
+manifest_amd64	200	1.301428	1746	https://dockerproxy.net/v2/library/python/manifests/sha256:e123d49d13f666b842ae2b925bf30703910481c67c89edc0a6b42e09d2b2168d
+config_blob	200	1.772685	5664	https://dockerproxy.net/v2/library/python/blobs/sha256:1027b00b5e347f838a953a6788820eaa24d51a61a13570020011bb85b86ae598
+config_os_arch	linux/amd64	sha256:1027b00b5e347f838a953a6788820eaa24d51a61a13570020011bb85b86ae598
+registry_pgvector
+manifest_initial	200	2.317761	1609	https://dockerproxy.net/v2/pgvector/pgvector/manifests/pg16
+manifest_amd64	200	1.493374	3149	https://dockerproxy.net/v2/pgvector/pgvector/manifests/sha256:e838cd233b5941791bc946b55c6bfc7daa2eaab344941e33345e734908a940d5
+config_blob	200	3.244923	11382	https://dockerproxy.net/v2/pgvector/pgvector/blobs/sha256:a4e776abbb1b6d9372c661610c6ed8faac9a8f15aa5858e77271b2dcd900950f
+config_os_arch	linux/amd64	sha256:a4e776abbb1b6d9372c661610c6ed8faac9a8f15aa5858e77271b2dcd900950f
+apt_debian	https://mirrors.aliyun.com/debian/dists/trixie/Release	200	0.305434	138611	application/octet-stream	https://mirrors.aliyun.com/debian/dists/trixie/Release
+apt_security	https://mirrors.aliyun.com/debian-security/dists/trixie-security/Release	200	0.197588	41759	application/octet-stream	https://mirrors.aliyun.com/debian-security/dists/trixie-security/Release
+pgdg_key	https://mirrors.cloud.tencent.com/postgresql/repos/apt/ACCC4CF8.asc	200	0.435893	4812	application/pgp-signature	https://mirrors.cloud.tencent.com/postgresql/repos/apt/ACCC4CF8.asc
+pgdg_inrelease	https://mirrors.cloud.tencent.com/postgresql/repos/apt/dists/trixie-pgdg/InRelease	200	0.427951	240897	text/plain; charset=utf-8	https://mirrors.cloud.tencent.com/postgresql/repos/apt/dists/trixie-pgdg/InRelease
+pgdg_packages	https://mirrors.cloud.tencent.com/postgresql/repos/apt/dists/trixie-pgdg/main/binary-amd64/Packages.gz	200	0.416455	1652614	application/x-gzip	https://mirrors.cloud.tencent.com/postgresql/repos/apt/dists/trixie-pgdg/main/binary-amd64/Packages.gz
+pip_index_root	https://mirrors.aliyun.com/pypi/simple	200	9.020292	49381378	text/html; charset=utf-8	https://mirrors.aliyun.com/pypi/simple/
+pip_index_package	https://mirrors.aliyun.com/pypi/simple/pip/	200	0.135114	75294	text/html; charset=utf-8	https://mirrors.aliyun.com/pypi/simple/pip/

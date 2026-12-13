@@ -1,0 +1,110 @@
+{
+  "t02": {
+    "effective_budget": {
+      "max_model_calls": 6,
+      "max_recovery_calls": 0,
+      "max_tool_rounds": 4
+    },
+    "equivalent_first_round": {
+      "enable_thinking": null,
+      "max_tokens": 1024,
+      "model": "fa01-model",
+      "reasoning_effort": "medium",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "user"
+      ],
+      "stream": true,
+      "temperature": 0.2,
+      "tool_choice": "auto",
+      "tool_names": [
+        "company_query_list",
+        "purchase_contract_list"
+      ]
+    },
+    "erp_business_calls": 0,
+    "passed": true,
+    "production_history_unchanged": true,
+    "profile": {
+      "equivalent": {
+        "digest": "3d2f3eba934ef9e86bb04550dfe36b0d75639ac72c26a45d6f86c67a48c37f0f",
+        "profile_id": "profile-fa03-t02",
+        "prompt_chars": 217,
+        "prompt_hash": "f01b3e7e34b40c3cd73e72fa9bd8127743ad3b3e49c2a044795338f6a7193da7",
+        "version": 7
+      },
+      "wecom": {
+        "chars": 217,
+        "sha256": "f01b3e7e34b40c3cd73e72fa9bd8127743ad3b3e49c2a044795338f6a7193da7",
+        "tokens": 87,
+        "version": "inline"
+      }
+    },
+    "replay_only": true,
+    "visible_tools": [
+      "company_query_list",
+      "purchase_contract_list"
+    ],
+    "wecom_first_round": {
+      "enable_thinking": null,
+      "max_tokens": 1024,
+      "model": "fa01-model",
+      "reasoning_effort": "medium",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "user"
+      ],
+      "stream": true,
+      "temperature": 0.2,
+      "tool_choice": "auto",
+      "tool_names": [
+        "company_query_list",
+        "purchase_contract_list"
+      ]
+    }
+  },
+  "t03_data_plane": {
+    "differences": {
+      "budget": {
+        "differs": false,
+        "effective": {
+          "max_model_calls": 1,
+          "max_recovery_calls": 0,
+          "max_tool_rounds": 0
+        },
+        "requested": {
+          "max_model_calls": null,
+          "max_recovery_calls": null,
+          "max_tool_rounds": null
+        }
+      },
+      "flags": [
+        "zero_tools_model_only"
+      ],
+      "mode": {
+        "differs": false,
+        "effective": "direct",
+        "requested": "direct"
+      },
+      "profile": {
+        "differs": false,
+        "effective": null,
+        "requested": null
+      },
+      "tools": {
+        "differs": false,
+        "requested": [],
+        "visible": []
+      }
+    },
+    "display_note": "本次仅测模型回复",
+    "execution_profile": "explicit",
+    "passed": true,
+    "visible_tools": [],
+    "zero_tool_reason": "model_only"
+  }
+}

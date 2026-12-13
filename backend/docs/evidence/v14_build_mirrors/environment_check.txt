@@ -1,0 +1,6 @@
+measured_at_utc	2026-12-13T13:04:38Z
+docker_version	26.1.4
+buildx	unavailable
+compose_plugin	unavailable
+hadolint	unavailable
+project_containers	0

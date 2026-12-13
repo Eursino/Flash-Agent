@@ -1,0 +1,64 @@
+.                                                                        [100%]
+1 passed in 2.20s
+{
+  "after_leaf_count": 26,
+  "after_raw_sha256": "f61d89d55d4be602a22668311c58082fc36507f28fe4defd5a0d719192c06a91",
+  "after_top_level_key_count": 23,
+  "after_without_timing_sha256": "b56301fd737837355db6826868eef4b1beed4c6986e14bc1056e21263932cd90",
+  "before_leaf_count": 26,
+  "before_raw_sha256": "6333b155e73dab9de30161bd3410d518f315fd6a854e776cf29aa2789cf692d7",
+  "before_top_level_key_count": 23,
+  "before_without_timing_sha256": "b56301fd737837355db6826868eef4b1beed4c6986e14bc1056e21263932cd90",
+  "comparison_scope": "complete result dict; exact timing leaves excluded from equality",
+  "equal": true,
+  "hard_diff_count": 0,
+  "hard_diffs": [],
+  "missing_timing_leaves": [],
+  "only_in_after": [],
+  "only_in_before": [],
+  "only_top_level_in_after": [],
+  "only_top_level_in_before": [],
+  "timing_diff_count": 3,
+  "timing_diffs": [
+    {
+      "after": 119,
+      "before": 121,
+      "path": "total_ms"
+    },
+    {
+      "after": 116,
+      "before": 118,
+      "path": "ttft_ms"
+    },
+    {
+      "after": 117,
+      "before": 119,
+      "path": "ttfv_ms"
+    }
+  ],
+  "timing_leaf_paths_excluded": [
+    "elapsed_ms",
+    "total_ms",
+    "ttft_ms",
+    "ttfv_ms"
+  ],
+  "timing_leaf_presence": {
+    "elapsed_ms": {
+      "after": true,
+      "before": true
+    },
+    "total_ms": {
+      "after": true,
+      "before": true
+    },
+    "ttft_ms": {
+      "after": true,
+      "before": true
+    },
+    "ttfv_ms": {
+      "after": true,
+      "before": true
+    }
+  }
+}
+probe_exit=0 compare_exit=0

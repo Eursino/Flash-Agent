@@ -347,7 +347,7 @@ docker exec flash-agent-postgres-1 sh -c 'grep -vE "^\s*#|^\s*$" "$PGDATA/pg_hba
 - [ ] **F9** `vector` 扩展来源可信，且 `synchronous_commit=on`（两条都由 Console 启动预检兜底）
 
 ```bash
-docker image inspect "${FA_PG_IMAGE:-pgvector/pgvector:pg16}" --format '{{index .RepoDigests 0}}'
+docker image inspect "${FA_PG_IMAGE:-dockerproxy.net/pgvector/pgvector:pg16}" --format '{{index .RepoDigests 0}}'
 # 期望：有 digest（固定版本，禁止 latest），与部署基线记录一致
 docker exec flash-agent-postgres-1 psql -U "$FA_PG_USER" -d "$FA_PG_DB" -c \
   "SELECT extname, extversion FROM pg_extension WHERE extname = 'vector'"

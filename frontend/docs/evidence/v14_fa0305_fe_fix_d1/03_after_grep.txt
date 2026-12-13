@@ -1,0 +1,25 @@
+# D1 修复后：全仓 422 复扫（2026-12-13T11:34:31Z）
+# HEAD=a652594 branch=v1.4/fa03-05-fe
+
+## src/mocks/** 422 命中数（目标 0）
+0
+
+## src/** fail(422 返回点数（目标 0）
+0
+
+## src/** 剩余 422 命中（逐条，均在 mock 之外）
+src/api/types.ts:904:// 映射 400 PROVISION_PARAMS_INVALID / DEPROVISION_PARAMS_INVALID，非 422）
+src/utils/skillDisplay.ts:57: * shared/protocols/skill_artifacts.py），前端不得宽于后端（夹缝文本提交即 422），
+
+## tests/** 422 命中（排除契约快照；均为合法引用）
+tests/channelWriteContract.test.ts:199:  it('创建：runtime_id 超 64 字符 → 400 VALIDATION_ERROR（pydantic 层实机口径，非 422）', async () => {
+tests/fixFe2SkillPaste.test.ts:9: *    夹缝文本提交即 422；
+tests/runtimeTags.test.ts:152:    // 统一映射 400 VALIDATION_ERROR（非 422）；_normalize_tags 的 TOO_MANY_TAGS 是纵深防御（见上方单元用例）。
+tests/v14Fa0305Fe.test.ts:429:  // 400 VALIDATION_ERROR，权威契约 150 个 operation 0 处声明 422 → 取 400。
+tests/v14Fa0305Fe.test.ts:540:  // D1-MINOR-1：ops.ts「L4 缺/空白 prompt」分支的仓内守卫 —— 该分支状态码被改回 422 时本用例必须红。
+tests/v14Fa0305Fe.test.ts:541:  it('L4 缺 prompt → 400 VALIDATION_ERROR（实机口径，非 422）', async () => {
+tests/v14Fa0305Fe.test.ts:550:  it('操作创建：reason 空白 → 400 VALIDATION_ERROR（审计要求，非 422）', async () => {
+tests/v14Fa0305Fe.test.ts:561:  it('操作创建：缺 Idempotency-Key → 400 IDEMPOTENCY_KEY_REQUIRED（实机口径，非 422）', async () => {
+
+## 契约快照 422（合法：契约描述「不再声明 FastAPI 默认 422」，本卡零 diff）
+142

@@ -1,0 +1,43 @@
+{
+  "task": "t_3120907f",
+  "branch": "v1.4/fa05-task-status",
+  "baseline": "4dd239b",
+  "implementation_commits": {
+    "major_1": "4b7e77d",
+    "minor_1": "0e27ab7",
+    "minor_2": "6ea4abe",
+    "minor_3": "d2c39b6",
+    "minor_4": "23c52dd"
+  },
+  "major_1": {
+    "before": {"failed": 3, "passed": 0},
+    "after_focused_with_runtime": {"passed": 18, "failed": 0},
+    "production_entry": "create_app(state_dir=None) + ASGI POST /v1/execute",
+    "effect_root": "runtime_store.root",
+    "approval_layout": "channels/*/wecom_approvals.json",
+    "cancellation_triggers_reconciliation": true,
+    "automatic_write_retry": false
+  },
+  "regression": {
+    "focused": {"passed": 31, "failed": 0, "skipped": 0},
+    "fa01_fa04": {"passed": 123, "failed": 0, "skipped": 0},
+    "preset_cases": {"passed": 48, "failed": 0, "skipped": 0},
+    "targeted": {"passed": 229, "failed": 0, "skipped": 0},
+    "postgres_matrix": {"tests": 2899, "passed": 2891, "failed": 0, "errors": 0,
+                        "skipped": 8, "duration_seconds": 1403.07, "runs": 1},
+    "matrix_added_cases": 6,
+    "matrix_removed_cases": 0,
+    "renamed_cases": 1
+  },
+  "openapi": {
+    "md5": "724f75dd4151b79c39a462e064b8e5e0",
+    "managed_copies": 4,
+    "other_same_hash_copies": 2,
+    "manifest": "openapi_manifest.json"
+  },
+  "secret_scan": {"files": 43, "secret_values": 4, "matches": 0},
+  "static": {"python_files_compiled": 9, "code_diff_check": "PASS"},
+  "environment": {"project_containers_started": 0, "real_external_connections": 0,
+                  "provider_and_erp": "loopback doubles", "postgres": "isolated test schemas"},
+  "scope": {"fa06_event_stream_touched": false, "core_t06_t07_t08_rewritten": false}
+}

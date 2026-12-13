@@ -1,0 +1,345 @@
+[
+  {
+    "class_counts": {
+      "tests.test_minor11_openapi_alignment": 4,
+      "tests.test_openapi_contract_sync": 2
+    },
+    "duration_seconds": 10.632,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_contract.xml",
+    "passed": 6,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 6
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa04_termination": 13
+    },
+    "duration_seconds": 1.436,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_fa04.xml",
+    "passed": 13,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 13
+    }
+  },
+  {
+    "class_counts": {
+      "tests.baseline_v14.test_baseline": 5,
+      "tests.baseline_v14.test_characterization": 14,
+      "tests.test_control_protocol": 5,
+      "tests.test_conversation_builder": 12,
+      "tests.test_fa02_fix_r1": 14,
+      "tests.test_fa03_console": 44,
+      "tests.test_fa03_integration": 4,
+      "tests.test_fa03_runtime": 28,
+      "tests.test_fr013_test_center": 5,
+      "tests.test_operation_jobs": 9,
+      "tests.test_test_cases_reports": 48,
+      "tests.test_ui12_runner_policy": 33
+    },
+    "duration_seconds": 108.28,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_focused.xml",
+    "passed": 221,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 221
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa03_console": 1,
+      "tests.test_fa03_integration": 1
+    },
+    "duration_seconds": 5.258,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_m1_green.xml",
+    "passed": 2,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 2
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa03_console": 1,
+      "tests.test_fa03_integration": 1
+    },
+    "duration_seconds": 5.454,
+    "failures": [
+      {
+        "classname": "tests.test_fa03_console",
+        "message": "AssertionError: assert None == 'profile-applied'",
+        "name": "test_equivalent_without_selected_profile_uses_applied_profile"
+      },
+      {
+        "classname": "tests.test_fa03_integration",
+        "message": "AssertionError: assert None == 'profile-rev'",
+        "name": "test_console_default_profile_reaches_runtime_equivalent_successfully"
+      }
+    ],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_m1_red.xml",
+    "passed": 0,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 2,
+      "skipped": 0,
+      "tests": 2
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa03_runtime": 2
+    },
+    "duration_seconds": 1.752,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_m2_green.xml",
+    "passed": 2,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 2
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa03_runtime": 2
+    },
+    "duration_seconds": 2.02,
+    "failures": [
+      {
+        "classname": "tests.test_fa03_runtime",
+        "message": "AssertionError: assert ['company_que...ontract_list'] == ['company_que...ontract_list']\n  \n  At index 1 diff: 'purchase_contract_list' != 'local_exec'\n  Right contains one more item: 'purchase_contract_list'\n  Use -v to get more diff",
+        "name": "test_runtime_equivalent_local_tool_catalog_matches_wecom"
+      },
+      {
+        "classname": "tests.test_fa03_runtime",
+        "message": "AssertionError: assert ['company_que...ontract_list'] == ['company_que...ontract_list']\n  \n  At index 1 diff: 'contract_create' != 'purchase_contract_list'\n  Left contains one more item: 'purchase_contract_list'\n  Use -v to get more diff",
+        "name": "test_runtime_equivalent_write_tool_gate_matches_wecom"
+      }
+    ],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_m2_red.xml",
+    "passed": 0,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 2,
+      "skipped": 0,
+      "tests": 2
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa03_runtime": 26,
+      "tests.test_v131_http_channel_catalog": 15
+    },
+    "duration_seconds": 2.848,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_m2_regression.xml",
+    "passed": 41,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 41
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa03_runtime": 27
+    },
+    "duration_seconds": 2.134,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_n1_green.xml",
+    "passed": 27,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 27
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa03_runtime": 1
+    },
+    "duration_seconds": 1.54,
+    "failures": [
+      {
+        "classname": "tests.test_fa03_runtime",
+        "message": "AssertionError: assert 'visible_tools' not in {'status': 'succeeded', 'passed': True, 'errors': [], 'model_calls': 1, ...}",
+        "name": "test_legacy_result_shape_omits_execution_profile_fields"
+      }
+    ],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_n1_red.xml",
+    "passed": 0,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 1,
+      "skipped": 0,
+      "tests": 1
+    }
+  },
+  {
+    "class_counts": {
+      "scripts.probes.fa03_equivalence_probe": 1
+    },
+    "duration_seconds": 2.541,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_n2_final_replay.xml",
+    "passed": 1,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 1
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa03_integration": 1
+    },
+    "duration_seconds": 1.872,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_n2_green.xml",
+    "passed": 1,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 1
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa03_integration": 1
+    },
+    "duration_seconds": 2.077,
+    "failures": [
+      {
+        "classname": "tests.test_fa03_integration",
+        "message": "ModuleNotFoundError: No module named 'scripts.probes.fa03_compare_probe'",
+        "name": "test_fa03_probe_compare_ignores_only_prompt_hashes"
+      }
+    ],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_n2_red.xml",
+    "passed": 0,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 1,
+      "skipped": 0,
+      "tests": 1
+    }
+  },
+  {
+    "class_counts": {
+      "scripts.probes.fa03_equivalence_probe": 1
+    },
+    "duration_seconds": 2.533,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_n2_replay.xml",
+    "passed": 1,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 1
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa03_runtime": 28
+    },
+    "duration_seconds": 2.158,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_n3_green.xml",
+    "passed": 28,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 28
+    }
+  },
+  {
+    "class_counts": {
+      "tests.test_fa03_runtime": 1
+    },
+    "duration_seconds": 1.523,
+    "failures": [
+      {
+        "classname": "tests.test_fa03_runtime",
+        "message": "AssertionError: assert ['large_read'] == ['large_read', 'local_exec']\n  \n  Right contains one more item: 'local_exec'\n  Use -v to get more diff",
+        "name": "test_runtime_equivalent_pins_privileged_local_tool_under_schema_budget"
+      }
+    ],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_fix_n3_red.xml",
+    "passed": 0,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 1,
+      "skipped": 0,
+      "tests": 1
+    }
+  },
+  {
+    "class_counts": {
+      "fa03_legacy_shape_probe": 1
+    },
+    "duration_seconds": 2.075,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_legacy_shape_after.xml",
+    "passed": 1,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 1
+    }
+  },
+  {
+    "class_counts": {
+      "fa03_legacy_shape_probe": 1
+    },
+    "duration_seconds": 2.042,
+    "failures": [],
+    "file": "/opt/data/profiles/backend_dev/cache/scratch/fa03_legacy_shape_before.xml",
+    "passed": 1,
+    "skips": [],
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0,
+      "tests": 1
+    }
+  }
+]

@@ -60,6 +60,11 @@ USER_MESSAGE_TOOL_BUDGET = "本次执行已达到工具调用轮次上限，任�
 USER_MESSAGE_PROVIDER = "模型服务暂时不可用，本次执行未完成。"
 USER_MESSAGE_TIMEOUT = "本次执行超时，任务未完成。"
 USER_MESSAGE_EMPTY = "模型未返回有效内容，本次执行未完成。"
+USER_MESSAGE_TRUNCATED = "模型输出已被截断，以下仅为部分结果，本次执行未完成。"
+USER_MESSAGE_TRUNCATED_EMPTY = "模型输出已达到长度上限，本次未返回有效内容，请重试或缩小问题范围。"
+USER_MESSAGE_STREAM_INCOMPLETE = "模型响应流未完整结束，以下仅为部分结果，本次执行未完成。"
+USER_MESSAGE_STREAM_INCOMPLETE_EMPTY = "模型响应流未完整结束，本次未返回有效内容，请重试或缩小问题范围。"
+USER_MESSAGE_INVALID_TOOL_ARGUMENTS = "模型返回了残缺的工具参数，已拒绝执行，本次执行未完成。"
 USER_MESSAGE_APPROVAL = "该操作涉及业务写入，已挂起等待人工审批；批准后才会真正执行。"
 USER_MESSAGE_UNRESOLVED_TOOL = (
     "模型把工具调用写成了文本（DSML/工具标签），但无法安全解析或当前配置不允许调用；"
@@ -178,6 +183,15 @@ class FlashRunner:
         tool_results: list[ToolResult] = []
         round_index = 0
 
+        if not budget.can_call_model():
+            return self._result(
+                request, policy, budget, trace,
+                state=TerminationState.INCOMPLETE, stop_reason=StopReason.BUDGET_EXHAUSTED,
+                final_content=None, messages=messages,
+                tools_used=tools_used, tool_results=tool_results,
+                user_message=USER_MESSAGE_BUDGET,
+            )
+
         # 审批通过后的重放（AUD-001）：先把人已批准的那批工具调用**真实执行**，把结果
         # 作为 tool 消息回填给模型，再让模型作答 —— 这样「批准 → 有工具调用 → 有业务
         # 结果」才是闭环，而不是只把状态改成 executed。
@@ -224,6 +238,33 @@ class FlashRunner:
                 )
             assert response is not None
 
+            if response.stream_incomplete:
+                return self._result(
+                    request, policy, budget, trace,
+                    state=TerminationState.INCOMPLETE,
+                    stop_reason=StopReason.STREAM_INCOMPLETE,
+                    final_content=response.content, messages=messages,
+                    tools_used=tools_used, tool_results=tool_results,
+                    user_message=(
+                        USER_MESSAGE_STREAM_INCOMPLETE_EMPTY
+                        if not response.content
+                        else USER_MESSAGE_STREAM_INCOMPLETE
+                    ),
+                )
+            if response.finish_reason == "length":
+                return self._result(
+                    request, policy, budget, trace,
+                    state=TerminationState.INCOMPLETE,
+                    stop_reason=StopReason.OUTPUT_TRUNCATED,
+                    final_content=response.content, messages=messages,
+                    tools_used=tools_used, tool_results=tool_results,
+                    user_message=(
+                        USER_MESSAGE_TRUNCATED_EMPTY
+                        if not response.content
+                        else USER_MESSAGE_TRUNCATED
+                    ),
+                )
+
             # P0（诊断 §9.1/§9.2）：模型把工具调用写成 content 文本时，先做兜底解析。
             # 解析成功 → 走下面**同一条**审批/执行链路；解析失败 / 工具未知 / 当前阶段
             # 禁止工具 → 显式「未解析工具意图」，绝不静默 COMPLETED。
@@ -236,6 +277,22 @@ class FlashRunner:
             )
             if blocked is not None:
                 return blocked
+
+            invalid_calls = [
+                call.id for call in response.tool_calls
+                if "__unparsed__" in call.arguments
+            ]
+            if invalid_calls:
+                logger.warning("invalid tool arguments rejected call_ids=%s", invalid_calls)
+                return self._result(
+                    request, policy, budget, trace,
+                    state=TerminationState.INCOMPLETE,
+                    stop_reason=StopReason.INVALID_TOOL_ARGUMENTS,
+                    final_content=response.content, messages=messages,
+                    tools_used=tools_used, tool_results=tool_results,
+                    error=f"INVALID_TOOL_ARGUMENTS: {invalid_calls}",
+                    user_message=USER_MESSAGE_INVALID_TOOL_ARGUMENTS,
+                )
 
             if not response.tool_calls:
                 content = (response.content or "").strip()
@@ -256,6 +313,15 @@ class FlashRunner:
                 )
 
             # 模型请求了工具：先判断当前轮是否允许工具
+            if policy.max_tool_rounds == 0:
+                return self._result(
+                    request, policy, budget, trace,
+                    state=TerminationState.INCOMPLETE,
+                    stop_reason=StopReason.TOOL_BUDGET_EXHAUSTED,
+                    final_content=response.content, messages=messages,
+                    tools_used=tools_used, tool_results=tool_results,
+                    user_message=USER_MESSAGE_TOOL_BUDGET,
+                )
             if not policy.allow_tools or (
                 policy.forbid_tools_after_first_round and round_index >= 1
             ):
@@ -320,7 +386,7 @@ class FlashRunner:
     def _tools_for_round(
         self, request: RunRequest, policy: ModePolicy, round_index: int
     ) -> tuple[list[dict[str, Any]] | None, str | dict | None]:
-        if not policy.allow_tools:
+        if not policy.allow_tools or policy.max_model_calls == 0 or policy.max_tool_rounds == 0:
             return None, "none"
         if policy.forbid_tools_after_first_round and round_index >= 1:
             return None, "none"
@@ -579,6 +645,11 @@ class FlashRunner:
         )
 
     async def _execute_tool(self, call: ToolCall, *, approved: bool = False) -> ToolResult:
+        if "__unparsed__" in call.arguments:
+            return ToolResult(
+                call_id=call.id, name=call.name, content="工具参数残缺，已拒绝执行",
+                is_error=True, error_code="INVALID_TOOL_ARGUMENTS",
+            )
         try:
             self.selector.guard(call.name)
         except PermissionError:
@@ -828,6 +899,7 @@ class FlashRunner:
             except ProviderError as exc:
                 budget.commit(reservation)  # 请求确实发出过
                 trace.end_request()
+                trace.record_model_finish_reason(None)
                 if exc.retryable and budget.can_call_model(recovery=True):
                     attempt += 1
                     continue
@@ -835,10 +907,12 @@ class FlashRunner:
             except Exception as exc:  # 未预期异常按 Provider 错误处理，不重试
                 budget.commit(reservation)
                 trace.end_request()
+                trace.record_model_finish_reason(None)
                 return None, ProviderError(f"{type(exc).__name__}: {exc}", kind="unexpected"), None
 
             budget.commit(reservation)
             trace.end_request()
+            trace.record_model_finish_reason(response.finish_reason)
             trace.add_usage(response.usage)
 
             # 空响应恢复（FR-007：独立恢复预算；Fast 默认 0 → 不重试）
@@ -872,6 +946,7 @@ class FlashRunner:
         metadata_extra: dict[str, Any] | None = None,
     ) -> RunResult:
         metrics = trace.finish()
+        finish_reasons = list(trace.model_finish_reasons)
         try:
             budget.assert_physical_consistency()
         except RuntimeError as exc:  # 隐式越界视为内部错误，标记为 failed
@@ -892,6 +967,7 @@ class FlashRunner:
             user_message=user_message,
             engine=self.engine,
             pending_tool_calls=list(pending_tool_calls or []),
+            model_finish_reason=finish_reasons[-1] if finish_reasons else None,
             metadata={
                 "policy": {
                     "mode": policy.mode.value,
@@ -900,6 +976,7 @@ class FlashRunner:
                     "max_recovery_calls": policy.max_recovery_calls,
                 },
                 "session_key": request.session_key,
+                "model_finish_reasons": finish_reasons,
                 **dict(metadata_extra or {}),
             },
         )

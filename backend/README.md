@@ -89,7 +89,7 @@ docker compose --profile full up -d --build      # 追加 runtime + node
 curl http://127.0.0.1:18000/ready
 ```
 
-- `postgres` 服务用 `pgvector/pgvector:pg16`，数据落在命名卷 `postgres-data`（**必须本地盘**，
+- `postgres` 服务默认用 `dockerproxy.net/pgvector/pgvector:pg16`（`FA_PG_IMAGE` 可覆盖），数据落在命名卷 `postgres-data`（**必须本地盘**，
   不要放 NFS/SMB）；首次初始化执行 `deploy/postgres/initdb/01_extensions.sql`
   （`CREATE EXTENSION IF NOT EXISTS vector`）。缺扩展 / 版本 < 15 / 未迁移到 head 时，
   Console 启动预检一律 fail-closed。

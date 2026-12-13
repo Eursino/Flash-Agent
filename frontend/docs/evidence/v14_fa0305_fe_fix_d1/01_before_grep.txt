@@ -1,0 +1,68 @@
+# D1 修复前：全仓 mock 422 清点（2026-12-13T11:29:02Z）
+# HEAD=dab6bca branch=v1.4/fa03-05-fe
+
+## src/** 中 fail(422 返回点（按文件计数）
+      5 src/mocks/handlers/admin.ts
+      1 src/mocks/handlers/auth.ts
+      2 src/mocks/handlers/config.ts
+      1 src/mocks/handlers/confirmations.ts
+      1 src/mocks/handlers/device.ts
+      2 src/mocks/handlers/ops.ts
+     20 src/mocks/handlers/resources.ts
+TOTAL=32
+
+## src/** 全部 422 命中（逐行）
+src/api/types.ts:904:// 映射 400 PROVISION_PARAMS_INVALID / DEPROVISION_PARAMS_INVALID，非 422）
+src/mocks/handlers/admin.ts:64:        return fail(422, 'VALIDATION_ERROR', '用户名至少 3 个字符')
+src/mocks/handlers/admin.ts:67:        return fail(422, 'VALIDATION_ERROR', '初始口令至少 8 个字符')
+src/mocks/handlers/admin.ts:73:      if (bindErr) return fail(422, 'VALIDATION_ERROR', bindErr)
+src/mocks/handlers/admin.ts:104:        return fail(422, 'VALIDATION_ERROR', '状态不合法')
+src/mocks/handlers/admin.ts:110:        return fail(422, 'LAST_ADMIN', '不能停用最后一个系统管理员')
+src/mocks/handlers/auth.ts:17:      return fail(422, 'VALIDATION_ERROR', usernameErr ?? passwordErr ?? '参数错误')
+src/mocks/handlers/config.ts:903:        return fail(422, 'VALIDATION_ERROR', '请求体不是合法 JSON')
+src/mocks/handlers/config.ts:1043:    if (!body.reason?.trim()) return fail(422, 'VALIDATION_ERROR', '回滚必须填写原因')
+src/mocks/handlers/confirmations.ts:21:      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败：action/target_type/target_id 必填')
+src/mocks/handlers/device.ts:53:    if (!body.device_id) return fail(422, 'VALIDATION_ERROR', '缺少 device_id')
+src/mocks/handlers/ops.ts:74:    if (!reason.trim()) return fail(422, 'VALIDATION_ERROR', '操作必须填写原因（审计要求）')
+src/mocks/handlers/ops.ts:77:    if (!idem) return fail(422, 'IDEMPOTENCY_KEY_REQUIRED', '写操作必须携带 Idempotency-Key 头')
+src/mocks/handlers/resources.ts:105:/** enrollment ttl_seconds Query(3600, ge=60, le=86400) 镜像；非法返回 null（调用方回 422） */
+src/mocks/handlers/resources.ts:194:  if (fields.length) return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', { fields })
+src/mocks/handlers/resources.ts:200: *  实机验证空数组 → 400），故用 400 而非 422，与真实后端状态码一致。 */
+src/mocks/handlers/resources.ts:218: *  422 但实机为 400 —— t_ac432fa3 真实后端探针 B8 实测），details.fields=[{loc,type,msg}]。 */
+src/mocks/handlers/resources.ts:431:    if (!body.name?.trim()) return fail(422, 'VALIDATION_ERROR', 'Node 名称不能为空')
+src/mocks/handlers/resources.ts:459:      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+src/mocks/handlers/resources.ts:571:    if (!node) return fail(422, 'VALIDATION_ERROR', '必须选择有效 Node')
+src/mocks/handlers/resources.ts:577:    if (nameErr) return fail(422, 'VALIDATION_ERROR', nameErr)
+src/mocks/handlers/resources.ts:776:      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+src/mocks/handlers/resources.ts:846:    // 缺省键 = 清空（200）；仅显式 null/非数组才 422 list_type
+src/mocks/handlers/resources.ts:848:    // pydantic RuntimeTagsUpdate：tags list[str] max_length=20 → 超限 422（先于业务规范化）
+src/mocks/handlers/resources.ts:850:      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+src/mocks/handlers/resources.ts:855:      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+src/mocks/handlers/resources.ts:860:      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+src/mocks/handlers/resources.ts:906:    if (!body.name?.trim()) return fail(422, 'VALIDATION_ERROR', '分组名称不能为空')
+src/mocks/handlers/resources.ts:1102:      return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+src/mocks/handlers/resources.ts:1250:      return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+src/mocks/handlers/resources.ts:1288:      return fail(422, 'VALIDATION_ERROR', '名称与 slug 不能为空')
+src/mocks/handlers/resources.ts:1290:      return fail(422, 'VALIDATION_ERROR', 'slug 仅允许小写字母/数字/连字符')
+src/mocks/handlers/resources.ts:1371:  // profiles:write；422 pydantic 字段校验 → 400 ARTIFACT_EMPTY/路径校验 → 413 超 256KB；201。
+src/mocks/handlers/resources.ts:1440:    if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+src/mocks/handlers/resources.ts:1510:    if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+src/mocks/handlers/resources.ts:1512:    if (toolErr) return fail(422, 'VALIDATION_ERROR', toolErr)
+src/mocks/handlers/resources.ts:1582:    //（实机口径，OpenAPI 静态 422 与运行时不符，见 validateChannelPydantic 注释）；
+src/mocks/handlers/resources.ts:1874:    if (nameErr || valueErr) return fail(422, 'VALIDATION_ERROR', nameErr ?? valueErr ?? '参数错误')
+src/mocks/handlers/resources.ts:1909:    if (valueErr) return fail(422, 'VALIDATION_ERROR', valueErr)
+src/mocks/handlers/resources.ts:1999:    if (!s) return fail(422, 'VALIDATION_ERROR', 'Secret 不存在')
+src/mocks/testContract.ts:50:  //（openapi_contract.py MINOR-11 确定性重写后）150 个 operation 中 0 个声明 422，
+src/mocks/testContract.ts:51:  // POST /runtimes/{runtime_id}/tests 只声明 202/400 —— 即“契约口径=422”的前提不成立，
+src/utils/skillDisplay.ts:57: * shared/protocols/skill_artifacts.py），前端不得宽于后端（夹缝文本提交即 422），
+
+## tests/** 422 命中（排除契约快照）
+tests/channelWriteContract.test.ts:199:  it('创建：runtime_id 超 64 字符 → 400 VALIDATION_ERROR（pydantic 层实机口径，非 422）', async () => {
+tests/fixFe2SkillPaste.test.ts:9: *    夹缝文本提交即 422；
+tests/runtimeTags.test.ts:150:  it('PUT 21 个 → 422（pydantic max_length=20 先于规范化）；非数组 → 422 同形', async () => {
+tests/runtimeTags.test.ts:151:    // 后端 RuntimeTagsUpdate.tags 有 max_length=20：pydantic 层先拒（422），
+tests/runtimeTags.test.ts:155:      status: 422,
+tests/runtimeTags.test.ts:160:    ).rejects.toMatchObject({ status: 422 })
+tests/tokenUnitsGolden.test.ts:260:  it('非法单位 422 + 单条中文文案（1G/²/超大值）', async () => {
+tests/tokenUnitsGolden.test.ts:269:      expect(err?.status).toBe(422)
+tests/v14Fa0305Fe.test.ts:428:  // 400 VALIDATION_ERROR，权威契约 150 个 operation 0 处声明 422 → 取 400。

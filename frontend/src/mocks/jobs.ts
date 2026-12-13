@@ -1,7 +1,7 @@
 /**
  * Mock 异步 Job 引擎：Operation / Test 的状态是“经过时间”的纯函数，
  * GET 轮询与 WebSocket 推送共享同一状态推导，保证两条通道一致（§6.3）。
- * 支持演示开关：request.simulate = 'fail' | 'timeout' | 'unknown'。
+ * 支持演示开关：request.simulate = 'fail' | 'timeout' | 'tool_failed' | 'unknown'。
  */
 import type {
   Operation,
@@ -15,6 +15,7 @@ import {
   runtimeVolumeNames,
 } from '@/utils/provisioning'
 import { manualFallback } from './provisioningState'
+import { buildExecutionProfileResult, evaluateBusinessResult } from './testContract'
 
 /** Operation.params / TestRun.request 在契约中为自由 dict，安全取演示开关字段 */
 const opParams = (op: Operation): Record<string, unknown> =>
@@ -375,7 +376,7 @@ export function computeTest(test: TestRun, now = Date.now()): { status: TestRun[
   if (elapsed < 500) return { status: 'queued', finished: false }
   const runMs = simulate === 'timeout' ? TEST_RUNNING_MS + 2000 : TEST_RUNNING_MS
   if (elapsed < 500 + runMs) return { status: 'running', finished: false }
-  if (simulate === 'fail') return { status: 'failed', finished: true }
+  if (simulate === 'fail' || simulate === 'tool_failed') return { status: 'failed', finished: true }
   if (simulate === 'timeout') return { status: 'timed_out', finished: true }
   return { status: 'succeeded', finished: true }
 }
@@ -407,19 +408,61 @@ export function finalizeTest(test: TestRun): void {
   }
 
   // 镜像后端 test_service.apply_result：无 trace/checks/tools/final_answer/baseline_diff
+  const request = testReq(test)
+  // R1-MAJOR-2：业务字段只由 L4 执行路径（test_executor.py:554-590）与预置用例路径
+  // （case_runner.py:196-218）产出；L1~L3 走 _health/_provider_check/_mcp_check
+  // （test_executor.py:198-204）不写任何 FA-05 字段，serialize→business_result_view
+  // 投影为 unknown/not_evaluated/unverified/[] 且无 technical_passed（test_service.py:413-424,439）。
+  const isL4 = level === 'agent_e2e' || level === 'release_smoke'
+  const isCase = Boolean(request.case_id || request.case)
+  // FA-05：技术判据与业务状态分离（无业务断言 → unknown，不得因非空回答推断成功）
+  const business = isCase || isL4 ? evaluateBusinessResult(ok, simulate) : null
   test.result = {
     passed: ok,
     finish_reason: ok ? 'stop' : simulate === 'timeout' ? 'timeout' : 'error',
     state: ok ? 'completed' : simulate === 'timeout' ? 'timed_out' : 'failed',
     stop_reason: ok ? 'stop' : simulate === 'timeout' ? 'timeout' : 'error',
-    errors: ok ? [] : [simulate === 'timeout' ? '测试超时（演示开关）' : '模拟失败（演示开关）'],
+    errors: ok
+      ? []
+      : simulate === 'timeout'
+        ? ['测试超时（演示开关）']
+        : simulate === 'tool_failed'
+          ? ['TOOL_EXECUTION_FAILED: 模拟工具执行失败（演示开关）']
+          : ['模拟失败（演示开关）'],
     engine: 'mock-runner',
     summary: ok
       ? level === 'health'
         ? '健康检查全部通过。'
-        : `【Mock 回答】已完成「${(testReq(test).prompt as string | undefined) ?? ''}」。发票 INV-2026-0001 状态：已入账，金额 ¥12,800.00。`
+        : `【Mock 回答】已完成「${(request.prompt as string | undefined) ?? ''}」。发票 INV-2026-0001 状态：已入账，金额 ¥12,800.00。`
       : '',
     test_session_id: test.test_session_id ?? null,
+    // 镜像 apply_result：预置用例（case_id/case）= fixture，其余 = runtime
+    model_source: request.case_id || request.case ? 'fixture' : 'runtime',
+    // 非 L4 / 非预置用例：后端不产出 model_finish_reason（business_result_view 亦不会补）
+    ...(business ? { model_finish_reason: ok ? 'stop' : '', ...business } : {}),
+  }
+  // FA-03：仅在实际执行口径存在时补差异字段（后端按 execution_profile 门控写入）
+  const profile = request.execution_profile
+  if (typeof profile === 'string' && profile) {
+    const requestedTools = Array.isArray(request.tools)
+      ? (request.tools as Array<Record<string, unknown>>)
+          .map((tool) => String(tool.name ?? tool.tool ?? ''))
+          .filter((name) => name !== '')
+      : []
+    const equivalent = profile === 'runtime_equivalent'
+    Object.assign(test.result, buildExecutionProfileResult({
+      profile,
+      modelSource: test.result.model_source === 'fixture' ? 'fixture' : 'runtime',
+      requestedTools,
+      requestedMode: (request.mode as string | undefined) ?? null,
+      requestedProfileId: (request.profile_id as string | undefined) ?? null,
+      // 演示值：runtime_equivalent 按生效配置的授权工具复现；explicit 保留调用者显式工具
+      visibleTools: equivalent ? ['company_query_list', 'purchase_contract_list'] : requestedTools,
+      effectiveMode: equivalent ? 'fast_tool' : ((request.mode as string | undefined) ?? 'direct'),
+      effectiveBudget: equivalent
+        ? { max_model_calls: 3, max_tool_rounds: 2, max_recovery_calls: 1 }
+        : { max_model_calls: 1, max_tool_rounds: 1, max_recovery_calls: 0 },
+    }))
   }
   emitJobEvent({
     type: 'test_progress',

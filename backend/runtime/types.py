@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from runtime.task_result import evaluate_task
+
 
 class ExecutionMode(str, Enum):
     DIRECT = "direct"
@@ -31,6 +33,9 @@ class StopReason(str, Enum):
     TOOL_BUDGET_EXHAUSTED = "tool_budget_exhausted"
     RECOVERY_EXHAUSTED = "recovery_exhausted"
     MAX_ITERATIONS = "max_iterations"
+    OUTPUT_TRUNCATED = "output_truncated"
+    STREAM_INCOMPLETE = "stream_incomplete"
+    INVALID_TOOL_ARGUMENTS = "invalid_tool_arguments"
     #: 模型请求了「业务写/高危」工具：本次执行在调用 MCP **之前**挂起，等待人工审批
     #: （AUD-001/003：审批必须挡在真实副作用之前，而不是事后再补一个状态）。
     APPROVAL_REQUIRED = "approval_required"
@@ -143,7 +148,8 @@ class ModelCallResponse:
     content: str | None = None
     reasoning_content: str | None = None
     tool_calls: list[ToolCall] = field(default_factory=list)
-    finish_reason: str = "stop"
+    finish_reason: str | None = "stop"
+    stream_incomplete: bool = False
     usage: Usage = field(default_factory=Usage)
     ttft_ms: int | None = None
     model: str = ""
@@ -247,6 +253,8 @@ class RunResult:
     metadata: dict[str, Any] = field(default_factory=dict)
     #: 因风险级而挂起、等待人工审批的工具调用（空 = 本次没有待审批动作）。
     pending_tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    #: 最后一次模型请求的原始结束原因；未收到结束帧时为 None。
+    model_finish_reason: str | None = None
 
     @property
     def succeeded(self) -> bool:
@@ -261,6 +269,9 @@ class RunResult:
         return {
             "state": self.state.value,
             "stop_reason": self.stop_reason.value,
+            "model_finish_reason": self.model_finish_reason,
+            # FA-05: direct conversations without a bound assertion remain unverified.
+            **evaluate_task(self, assertion=(self.metadata or {}).get("business_assertion")),
             "final_content": self.final_content,
             "mode": self.mode.value,
             "engine": self.engine,

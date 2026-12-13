@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="5.454" timestamp="2026-12-13T05:46:53.386935+00:00" hostname="3c3f9104f4be"><testcase classname="tests.test_fa03_console" name="test_equivalent_without_selected_profile_uses_applied_profile" time="1.989"><failure message="AssertionError: assert None == 'profile-applied'">client = &lt;starlette.testclient.TestClient object at 0x7fa4e913a510&gt;
+admin_headers = {'X-CSRF-Token': 'x7d6p6lVZ_olRBmGLpYcXj8cWm2CoBMm580UIpTjvTc', 'Origin': 'http://localhost:5173'}
+app = &lt;fastapi.applications.FastAPI object at 0x7fa4e8f7e710&gt;
+
+    def test_equivalent_without_selected_profile_uses_applied_profile(
+        client, admin_headers, app
+    ) -&gt; None:
+        runtime_id = _make_runtime(
+            app, capabilities=[tests_protocol.RUNTIME_EQUIVALENT_CAPABILITY]
+        )
+        applied_body = _profile_body(profile_id="profile-applied", mode="complex")
+        version_id, version_no = _make_version(app, runtime_id, applied_body)
+        response = _post_test(
+            client,
+            admin_headers,
+            runtime_id,
+            "fa03-route-default-profile",
+            execution_profile="runtime_equivalent",
+        )
+        assert response.status_code == 202, response.text
+        request = _request_json(app, response.json()["data"]["id"])
+&gt;       assert request["profile_id"] == "profile-applied"
+E       AssertionError: assert None == 'profile-applied'
+
+tests/test_fa03_console.py:543: AssertionError</failure></testcase><testcase classname="tests.test_fa03_integration" name="test_console_default_profile_reaches_runtime_equivalent_successfully" time="1.372"><failure message="AssertionError: assert None == 'profile-rev'">app = &lt;fastapi.applications.FastAPI object at 0x7fa4e73234d0&gt;
+client = &lt;starlette.testclient.TestClient object at 0x7fa4e7323610&gt;
+admin_headers = {'X-CSRF-Token': 'N3g6RR-K3CmrhqszZp92j0w9vw3v6fAY-tCRoJLQRIs', 'Origin': 'http://localhost:5173'}
+clean_harness = Harness(provider=&lt;tests.baseline_v14.http_doubles.InProcessServer object at 0x7fa4e9bc9010&gt;, erp=&lt;tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7fa4e8edca50&gt;, erp_app=&lt;fastapi.applications.FastAPI object at 0x7fa4e7462fd0&gt;)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-162/test_console_default_profile_r0')
+
+    def test_console_default_profile_reaches_runtime_equivalent_successfully(
+        app, client, admin_headers, clean_harness, tmp_path
+    ) -&gt; None:
+        body = baseline_config(clean_harness, "complex")
+        body["profile"]["profile_id"] = "profile-rev"
+        runtime_id = _make_runtime(
+            app, capabilities=[RUNTIME_EQUIVALENT_CAPABILITY]
+        )
+        version_id, version_no = _make_version(app, runtime_id, body)
+        created = _post_test(
+            client,
+            admin_headers,
+            runtime_id,
+            "fa03-default-profile-e2e",
+            execution_profile="runtime_equivalent",
+        )
+        assert created.status_code == 202, created.text
+        run_id = created.json()["data"]["id"]
+    
+        plane = ControlPlane(app.state.session_factory, app.state.settings, hub=_OnlineHub())
+        with app.state.session_factory() as db:
+            specs = plane._collect_tests(db)
+            db.commit()
+        payload = next(spec.payload for spec in specs if spec.test_run_id == run_id)
+&gt;       assert payload["profile_id"] == "profile-rev"
+E       AssertionError: assert None == 'profile-rev'
+
+tests/test_fa03_integration.py:71: AssertionError</failure></testcase></testsuite></testsuites>

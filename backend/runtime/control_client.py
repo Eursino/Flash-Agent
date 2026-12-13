@@ -37,6 +37,7 @@ from shared.protocols.envelope import (
     rfc3339,
 )
 from shared.protocols.tool_audit import MAX_EVENTS_PER_BATCH, TOOL_AUDIT_CAPABILITY
+from shared.protocols.tests import RUNTIME_EQUIVALENT_CAPABILITY
 
 logger = logging.getLogger("flashagent.runtime.control")
 
@@ -95,6 +96,7 @@ class RuntimeClientConfig:
             # ``fa_audit_events``）。旧 Console 以 ``UNSUPPORTED_TYPE`` NACK，
             # Runtime 降级为「只落本地 JSONL」，见 ``_tool_audit_loop``。
             TOOL_AUDIT_CAPABILITY,
+            RUNTIME_EQUIVALENT_CAPABILITY,
         ]
     )
 

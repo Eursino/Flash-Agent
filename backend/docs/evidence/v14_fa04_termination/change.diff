@@ -1,0 +1,651 @@
+diff --git a/runtime/budget.py b/runtime/budget.py
+index bb7430b..e1078b0 100644
+--- a/runtime/budget.py
++++ b/runtime/budget.py
+@@ -43,8 +43,8 @@ class StrictModelBudget:
+         max_tool_rounds: int,
+         max_recovery_calls: int,
+     ) -> None:
+-        if max_model_calls < 1:
+-            raise ValueError("max_model_calls 必须 >= 1")
++        if max_model_calls < 0:
++            raise ValueError("max_model_calls 不能为负数")
+         if max_tool_rounds < 0 or max_recovery_calls < 0:
+             raise ValueError("预算上限不能为负数")
+         self.max_model_calls = max_model_calls
+diff --git a/runtime/conversation_builder.py b/runtime/conversation_builder.py
+index fdb062c..101c3d3 100644
+--- a/runtime/conversation_builder.py
++++ b/runtime/conversation_builder.py
+@@ -26,8 +26,8 @@ logger = logging.getLogger(__name__)
+ 
+ 
+ def resolve_effective_budget(explicit: int | None, configured: int | None) -> int | None:
+-    """Single resolution point for FA-04; the current ``or`` semantics are intentional."""
+-    return explicit or configured
++    """Resolve defaults only for missing values; explicit zero is authoritative."""
++    return configured if explicit is None else explicit
+ 
+ 
+ def context_budget_with_prompt(budget: ContextBudget, system_prompt: str | None) -> ContextBudget:
+@@ -378,13 +378,18 @@ class RecordingProvider:
+     async def complete(self, request: ModelCallRequest, **kwargs: Any) -> ModelCallResponse:
+         payload_fn = getattr(self.provider, "_payload", None)
+         adaptation = getattr(self.provider, "last_adaptation", {})
++        observed: dict[str, Any] | None = None
+         if callable(payload_fn):
+             payload = payload_fn(request)
+             adaptation = getattr(self.provider, "last_adaptation", adaptation)
+             observed = _redacted_round(payload, adaptation)
+             observed["effective_budget"] = dict(self.effective_budget)
+             self.rounds.append(observed)
+-        return await self.provider.complete(request, **kwargs)
++        response = await self.provider.complete(request, **kwargs)
++        if observed is not None:
++            observed["finish_reason"] = response.finish_reason
++            observed["stream_incomplete"] = response.stream_incomplete
++        return response
+ 
+     async def aclose(self) -> None:
+         await self.provider.aclose()
+diff --git a/runtime/flash_runner.py b/runtime/flash_runner.py
+index fb05ff2..63941ff 100644
+--- a/runtime/flash_runner.py
++++ b/runtime/flash_runner.py
+@@ -60,6 +60,9 @@ USER_MESSAGE_TOOL_BUDGET = "本次执行已达到工具调用轮次上限，任
+ USER_MESSAGE_PROVIDER = "模型服务暂时不可用，本次执行未完成。"
+ USER_MESSAGE_TIMEOUT = "本次执行超时，任务未完成。"
+ USER_MESSAGE_EMPTY = "模型未返回有效内容，本次执行未完成。"
++USER_MESSAGE_TRUNCATED = "模型输出已被截断，以下仅为部分结果，本次执行未完成。"
++USER_MESSAGE_STREAM_INCOMPLETE = "模型响应流未完整结束，以下仅为部分结果，本次执行未完成。"
++USER_MESSAGE_INVALID_TOOL_ARGUMENTS = "模型返回了残缺的工具参数，已拒绝执行，本次执行未完成。"
+ USER_MESSAGE_APPROVAL = "该操作涉及业务写入，已挂起等待人工审批；批准后才会真正执行。"
+ USER_MESSAGE_UNRESOLVED_TOOL = (
+     "模型把工具调用写成了文本（DSML/工具标签），但无法安全解析或当前配置不允许调用；"
+@@ -178,6 +181,15 @@ class FlashRunner:
+         tool_results: list[ToolResult] = []
+         round_index = 0
+ 
++        if not budget.can_call_model():
++            return self._result(
++                request, policy, budget, trace,
++                state=TerminationState.INCOMPLETE, stop_reason=StopReason.BUDGET_EXHAUSTED,
++                final_content=None, messages=messages,
++                tools_used=tools_used, tool_results=tool_results,
++                user_message=USER_MESSAGE_BUDGET,
++            )
++
+         # 审批通过后的重放（AUD-001）：先把人已批准的那批工具调用**真实执行**，把结果
+         # 作为 tool 消息回填给模型，再让模型作答 —— 这样「批准 → 有工具调用 → 有业务
+         # 结果」才是闭环，而不是只把状态改成 executed。
+@@ -224,6 +236,25 @@ class FlashRunner:
+                 )
+             assert response is not None
+ 
++            if response.stream_incomplete:
++                return self._result(
++                    request, policy, budget, trace,
++                    state=TerminationState.INCOMPLETE,
++                    stop_reason=StopReason.STREAM_INCOMPLETE,
++                    final_content=response.content, messages=messages,
++                    tools_used=tools_used, tool_results=tool_results,
++                    user_message=USER_MESSAGE_STREAM_INCOMPLETE,
++                )
++            if response.finish_reason == "length":
++                return self._result(
++                    request, policy, budget, trace,
++                    state=TerminationState.INCOMPLETE,
++                    stop_reason=StopReason.OUTPUT_TRUNCATED,
++                    final_content=response.content, messages=messages,
++                    tools_used=tools_used, tool_results=tool_results,
++                    user_message=USER_MESSAGE_TRUNCATED,
++                )
++
+             # P0（诊断 §9.1/§9.2）：模型把工具调用写成 content 文本时，先做兜底解析。
+             # 解析成功 → 走下面**同一条**审批/执行链路；解析失败 / 工具未知 / 当前阶段
+             # 禁止工具 → 显式「未解析工具意图」，绝不静默 COMPLETED。
+@@ -237,6 +268,22 @@ class FlashRunner:
+             if blocked is not None:
+                 return blocked
+ 
++            invalid_calls = [
++                call.id for call in response.tool_calls
++                if "__unparsed__" in call.arguments
++            ]
++            if invalid_calls:
++                logger.warning("invalid tool arguments rejected call_ids=%s", invalid_calls)
++                return self._result(
++                    request, policy, budget, trace,
++                    state=TerminationState.INCOMPLETE,
++                    stop_reason=StopReason.INVALID_TOOL_ARGUMENTS,
++                    final_content=response.content, messages=messages,
++                    tools_used=tools_used, tool_results=tool_results,
++                    error=f"INVALID_TOOL_ARGUMENTS: {invalid_calls}",
++                    user_message=USER_MESSAGE_INVALID_TOOL_ARGUMENTS,
++                )
++
+             if not response.tool_calls:
+                 content = (response.content or "").strip()
+                 if not content:
+@@ -256,6 +303,15 @@ class FlashRunner:
+                 )
+ 
+             # 模型请求了工具：先判断当前轮是否允许工具
++            if policy.max_tool_rounds == 0:
++                return self._result(
++                    request, policy, budget, trace,
++                    state=TerminationState.INCOMPLETE,
++                    stop_reason=StopReason.TOOL_BUDGET_EXHAUSTED,
++                    final_content=response.content, messages=messages,
++                    tools_used=tools_used, tool_results=tool_results,
++                    user_message=USER_MESSAGE_TOOL_BUDGET,
++                )
+             if not policy.allow_tools or (
+                 policy.forbid_tools_after_first_round and round_index >= 1
+             ):
+@@ -320,7 +376,7 @@ class FlashRunner:
+     def _tools_for_round(
+         self, request: RunRequest, policy: ModePolicy, round_index: int
+     ) -> tuple[list[dict[str, Any]] | None, str | dict | None]:
+-        if not policy.allow_tools:
++        if not policy.allow_tools or policy.max_model_calls == 0 or policy.max_tool_rounds == 0:
+             return None, "none"
+         if policy.forbid_tools_after_first_round and round_index >= 1:
+             return None, "none"
+@@ -579,6 +635,11 @@ class FlashRunner:
+         )
+ 
+     async def _execute_tool(self, call: ToolCall, *, approved: bool = False) -> ToolResult:
++        if "__unparsed__" in call.arguments:
++            return ToolResult(
++                call_id=call.id, name=call.name, content="工具参数残缺，已拒绝执行",
++                is_error=True, error_code="INVALID_TOOL_ARGUMENTS",
++            )
+         try:
+             self.selector.guard(call.name)
+         except PermissionError:
+@@ -828,6 +889,7 @@ class FlashRunner:
+             except ProviderError as exc:
+                 budget.commit(reservation)  # 请求确实发出过
+                 trace.end_request()
++                trace.record_model_finish_reason(None)
+                 if exc.retryable and budget.can_call_model(recovery=True):
+                     attempt += 1
+                     continue
+@@ -835,10 +897,12 @@ class FlashRunner:
+             except Exception as exc:  # 未预期异常按 Provider 错误处理，不重试
+                 budget.commit(reservation)
+                 trace.end_request()
++                trace.record_model_finish_reason(None)
+                 return None, ProviderError(f"{type(exc).__name__}: {exc}", kind="unexpected"), None
+ 
+             budget.commit(reservation)
+             trace.end_request()
++            trace.record_model_finish_reason(response.finish_reason)
+             trace.add_usage(response.usage)
+ 
+             # 空响应恢复（FR-007：独立恢复预算；Fast 默认 0 → 不重试）
+@@ -872,6 +936,7 @@ class FlashRunner:
+         metadata_extra: dict[str, Any] | None = None,
+     ) -> RunResult:
+         metrics = trace.finish()
++        finish_reasons = list(trace.model_finish_reasons)
+         try:
+             budget.assert_physical_consistency()
+         except RuntimeError as exc:  # 隐式越界视为内部错误，标记为 failed
+@@ -892,6 +957,7 @@ class FlashRunner:
+             user_message=user_message,
+             engine=self.engine,
+             pending_tool_calls=list(pending_tool_calls or []),
++            model_finish_reason=finish_reasons[-1] if finish_reasons else None,
+             metadata={
+                 "policy": {
+                     "mode": policy.mode.value,
+@@ -900,6 +966,7 @@ class FlashRunner:
+                     "max_recovery_calls": policy.max_recovery_calls,
+                 },
+                 "session_key": request.session_key,
++                "model_finish_reasons": finish_reasons,
+                 **dict(metadata_extra or {}),
+             },
+         )
+diff --git a/runtime/modes.py b/runtime/modes.py
+index 3bc7708..e359160 100644
+--- a/runtime/modes.py
++++ b/runtime/modes.py
+@@ -35,7 +35,7 @@ class ModePolicy:
+         hard = HARD_LIMITS[self.mode]
+         return replace(
+             self,
+-            max_model_calls=max(1, min(self.max_model_calls, hard["max_model_calls"])),
++            max_model_calls=max(0, min(self.max_model_calls, hard["max_model_calls"])),
+             max_tool_rounds=max(0, min(self.max_tool_rounds, hard["max_tool_rounds"])),
+             max_recovery_calls=max(
+                 0, min(self.max_recovery_calls, hard["max_recovery_calls"])
+@@ -108,6 +108,8 @@ def resolve_policy(
+         ),
+     )
+     policy = policy.clamp()
++    if policy.max_model_calls == 0 or policy.max_tool_rounds == 0:
++        policy = replace(policy, allow_tools=False, tool_choice="none")
+     if allow_tools_override is not None and not allow_tools_override:
+         policy = replace(policy, allow_tools=False, tool_choice="none")
+     return policy
+diff --git a/runtime/provider.py b/runtime/provider.py
+index 3253dfd..7286f3d 100644
+--- a/runtime/provider.py
++++ b/runtime/provider.py
+@@ -213,7 +213,8 @@ class OpenAICompatibleProvider:
+         content_parts: list[str] = []
+         reasoning_parts: list[str] = []
+         tool_calls: dict[int, dict[str, Any]] = {}
+-        finish_reason = "stop"
++        finish_reason: str | None = None
++        protocol_done = False
+         usage = Usage()
+         ttft_ms: int | None = None
+ 
+@@ -228,6 +229,7 @@ class OpenAICompatibleProvider:
+                     continue
+                 payload = line[len("data:"):].strip()
+                 if payload == "[DONE]":
++                    protocol_done = True
+                     break
+                 try:
+                     chunk = json.loads(payload)
+@@ -289,6 +291,7 @@ class OpenAICompatibleProvider:
+             reasoning_content="".join(reasoning_parts) or None,
+             tool_calls=parsed_calls,
+             finish_reason=finish_reason,
++            stream_incomplete=finish_reason is None and not protocol_done,
+             usage=usage,
+             ttft_ms=ttft_ms,
+             model=request.model or self.model,
+@@ -312,7 +315,7 @@ class OpenAICompatibleProvider:
+             content=message.get("content"),
+             reasoning_content=message.get("reasoning_content"),
+             tool_calls=[call for call in calls if call.name],
+-            finish_reason=choices[0].get("finish_reason") or "stop",
++            finish_reason=choices[0].get("finish_reason"),
+             usage=_parse_usage(data.get("usage") or {}),
+             ttft_ms=int((time.monotonic() - started) * 1000),
+             model=data.get("model", self.model),
+diff --git a/runtime/service.py b/runtime/service.py
+index 9c114f8..7f974fe 100644
+--- a/runtime/service.py
++++ b/runtime/service.py
+@@ -167,7 +167,7 @@ class ExecuteRequest(BaseModel):
+     messages: list[dict[str, Any]] = Field(min_length=1, max_length=200)
+     mode: ExecutionMode = ExecutionMode.FAST_TOOL
+     tools: list[dict[str, Any]] = Field(default_factory=list, max_length=64)
+-    max_model_calls: int | None = Field(default=None, ge=1, le=64)
++    max_model_calls: int | None = Field(default=None, ge=0, le=64)
+     max_tool_rounds: int | None = Field(default=None, ge=0, le=16)
+     session_key: str = Field(default="", max_length=128)
+     timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+diff --git a/runtime/trace.py b/runtime/trace.py
+index 135b3d8..ac2183d 100644
+--- a/runtime/trace.py
++++ b/runtime/trace.py
+@@ -25,6 +25,7 @@ class TraceRecorder:
+         self._first_visible_at: float | None = None
+         self._tool_started_at: float | None = None
+         self._metrics = TraceMetrics()
++        self.model_finish_reasons: list[str | None] = []
+ 
+     # --- 生命周期 ---
+     def start(self) -> None:
+@@ -79,5 +80,9 @@ class TraceRecorder:
+         self._metrics.usage_estimated = self._metrics.usage_estimated or usage.estimated
+ 
+     def mark_recovery_call(self) -> None:
+-        """恢复类请求（重试/流重建/空响应补答）实际发出后调用。"""
++        """恢复类请求（重试/流重建/空响应恢复）实际发出后调用。"""
+         self._metrics.recovery_calls += 1
++
++    def record_model_finish_reason(self, finish_reason: str | None) -> None:
++        """保留每次真实模型请求的原始结束原因，不把缺失改写成 stop。"""
++        self.model_finish_reasons.append(finish_reason)
+diff --git a/runtime/types.py b/runtime/types.py
+index f2c5314..ad866d6 100644
+--- a/runtime/types.py
++++ b/runtime/types.py
+@@ -31,6 +31,9 @@ class StopReason(str, Enum):
+     TOOL_BUDGET_EXHAUSTED = "tool_budget_exhausted"
+     RECOVERY_EXHAUSTED = "recovery_exhausted"
+     MAX_ITERATIONS = "max_iterations"
++    OUTPUT_TRUNCATED = "output_truncated"
++    STREAM_INCOMPLETE = "stream_incomplete"
++    INVALID_TOOL_ARGUMENTS = "invalid_tool_arguments"
+     #: 模型请求了「业务写/高危」工具：本次执行在调用 MCP **之前**挂起，等待人工审批
+     #: （AUD-001/003：审批必须挡在真实副作用之前，而不是事后再补一个状态）。
+     APPROVAL_REQUIRED = "approval_required"
+@@ -143,7 +146,8 @@ class ModelCallResponse:
+     content: str | None = None
+     reasoning_content: str | None = None
+     tool_calls: list[ToolCall] = field(default_factory=list)
+-    finish_reason: str = "stop"
++    finish_reason: str | None = "stop"
++    stream_incomplete: bool = False
+     usage: Usage = field(default_factory=Usage)
+     ttft_ms: int | None = None
+     model: str = ""
+@@ -247,6 +251,8 @@ class RunResult:
+     metadata: dict[str, Any] = field(default_factory=dict)
+     #: 因风险级而挂起、等待人工审批的工具调用（空 = 本次没有待审批动作）。
+     pending_tool_calls: list[dict[str, Any]] = field(default_factory=list)
++    #: 最后一次模型请求的原始结束原因；未收到结束帧时为 None。
++    model_finish_reason: str | None = None
+ 
+     @property
+     def succeeded(self) -> bool:
+@@ -261,6 +267,7 @@ class RunResult:
+         return {
+             "state": self.state.value,
+             "stop_reason": self.stop_reason.value,
++            "model_finish_reason": self.model_finish_reason,
+             "final_content": self.final_content,
+             "mode": self.mode.value,
+             "engine": self.engine,
+diff --git a/tests/baseline_v14/test_characterization.py b/tests/baseline_v14/test_characterization.py
+index da0ddf4..015c417 100644
+--- a/tests/baseline_v14/test_characterization.py
++++ b/tests/baseline_v14/test_characterization.py
+@@ -1,4 +1,4 @@
+-"""FA-04/09/11 characterization: these assertions deliberately freeze defects."""
++"""FA-04/09/11 characterization: FA-04 assertions now require safe termination."""
+ from __future__ import annotations
+ 
+ import pytest
+@@ -11,31 +11,40 @@ from tests.baseline_v14.http_doubles import make_erp_app
+ 
+ 
+ @pytest.mark.asyncio
+-async def test_zero_round_override_is_swallowed_by_or_fallback(clean_harness, tmp_path):
+-    # FA-04 will flip: explicit 0 must mean zero, not configured complex 6/4.
++async def test_zero_round_override_is_honored(clean_harness, tmp_path):
++    # FA-04: explicit 0 must mean zero, not configured complex 6/4.
+     h = clean_harness
+     result = await run_direct(h, tmp_path, mode="complex", tools=[
+         {"name": "company_query_list", "read_only": True, "parameters": {"type": "object"}},
+         {"name": "purchase_contract_list", "read_only": True, "parameters": {"type": "object"}},
+     ], max_tool_rounds=0)
+-    assert result["budget"]["tool_rounds_limit"] == 4
+-    assert len(h.requests) == 3 and len(h.erp_app.state.calls) == 2
++    assert result["budget"]["tool_rounds_limit"] == 0
++    assert len(h.requests) == 1 and len(h.erp_app.state.calls) == 0
++    assert not h.requests[0].get("tools")
++    assert h.requests[0]["tool_choice"] == "none"
+     assert result["state"] == "completed"
+-    write_snapshot("zero_budget_swallowed", h, budget=(6, 4), result=result)
++    write_snapshot("zero_budget_honored", h, budget=(6, 0), result=result)
+ 
+ 
+ @pytest.mark.asyncio
+-@pytest.mark.parametrize("override", ["length", "eof"])
+-async def test_nonempty_truncated_or_unterminated_stream_is_completed(clean_harness, tmp_path, override):
+-    # FA-04 will flip: length and EOF-without-finish must not become completed.
++@pytest.mark.parametrize("override,stop_reason,finish_reason", [
++    ("length", "output_truncated", "length"),
++    ("eof", "stream_incomplete", None),
++])
++async def test_nonempty_truncated_or_unterminated_stream_is_incomplete(
++    clean_harness, tmp_path, override, stop_reason, finish_reason
++):
++    # FA-04: length and EOF-without-finish must not become completed.
+     h = clean_harness
+     h.provider_app.state.stream_override = override
+     result = await run_direct(h, tmp_path, mode="direct")
+     assert result["final_content"].strip()
+-    assert result["state"] == "completed"
+-    assert result["succeeded"] is True
++    assert result["state"] == "incomplete"
++    assert result["succeeded"] is False
++    assert result["stop_reason"] == stop_reason
++    assert result["model_finish_reason"] == finish_reason
+     assert result["trace"]["model_calls"] == 1
+-    write_snapshot(f"stream_{override}_completed", h, budget=(1, 0), result=result)
++    write_snapshot(f"stream_{override}_incomplete", h, budget=(1, 0), result=result)
+ 
+ 
+ def test_alphabetical_truncation_excludes_both_erp_targets():
+diff --git a/tests/test_audit_tool_chain_approval.py b/tests/test_audit_tool_chain_approval.py
+index 88c077d..edd6578 100644
+--- a/tests/test_audit_tool_chain_approval.py
++++ b/tests/test_audit_tool_chain_approval.py
+@@ -463,7 +463,8 @@ async def test_write_keyword_with_only_read_tool_does_not_require_approval(runti
+ # ---------------------------------------------------------------------------
+ @pytest.mark.asyncio
+ async def test_tool_round_budget_truncates_before_any_mcp_call(runtime_env):
+-    set_llm_tool("search_docs")
++    # Zero budget removes the schema; a rogue provider must still be rejected.
++    mock_llm.app.state.scenario_override = "rogue_tool"
+     app = runtime_env["build"](max_tool_rounds=0, max_model_calls=2)
+     server = runtime_env["server"]
+ 
+diff --git a/tests/test_conversation_builder.py b/tests/test_conversation_builder.py
+index d4836c8..02ada85 100644
+--- a/tests/test_conversation_builder.py
++++ b/tests/test_conversation_builder.py
+@@ -17,7 +17,7 @@ from tests.baseline_v14.conftest import clean_harness, harness, run_direct
+ 
+ 
+ def test_zero_budget_fallback_is_kept_at_single_resolution_point():
+-    assert resolve_effective_budget(0, 4) == 4  # FA-01 characterized `or` fallback
++    assert resolve_effective_budget(0, 4) == 0
+     assert resolve_effective_budget(None, 4) == 4
+ 
+ 
+@@ -92,7 +92,7 @@ def test_run_request_uses_same_budget_defaults_and_generation():
+         "max_tokens": "2K"}, session_key="s", timeout_seconds=7,
+     )
+     assert request.max_model_calls == 6
+-    assert request.max_tool_rounds == 4
++    assert request.max_tool_rounds == 0
+     assert request.max_tokens == 2048
+     assert request.timeout_seconds == 7
+ 
+diff --git a/tests/test_fa04_termination.py b/tests/test_fa04_termination.py
+new file mode 100644
+index 0000000..20ddc7b
+--- /dev/null
++++ b/tests/test_fa04_termination.py
+@@ -0,0 +1,198 @@
++"""FA-04 T04/T05: zero budgets and evidence-based stream termination."""
++from __future__ import annotations
++
++import json
++from typing import Any
++
++import httpx
++import pytest
++
++from runtime.flash_runner import FlashRunner
++from runtime.provider import OpenAICompatibleProvider, ProviderError, ScriptedProvider
++from runtime.types import (
++    ExecutionMode,
++    ModelCallRequest,
++    ModelCallResponse,
++    RunRequest,
++    ToolCall,
++    ToolResult,
++    ToolSpec,
++)
++from tests.baseline_v14.conftest import clean_harness, harness, run_direct
++
++
++class RecordingExecutor:
++    def __init__(self) -> None:
++        self.calls: list[ToolCall] = []
++
++    async def execute(self, call: ToolCall) -> ToolResult:
++        self.calls.append(call)
++        return ToolResult(call_id=call.id, name=call.name, content="executed")
++
++
++def _sse(chunks: list[tuple[dict[str, Any], str | None]], *, done: bool) -> str:
++    frames = []
++    for delta, finish_reason in chunks:
++        payload = {"choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}]}
++        frames.append("data: " + json.dumps(payload) + "\n\n")
++    if done:
++        frames.append("data: [DONE]\n\n")
++    return "".join(frames)
++
++
++async def _provider_response(chunks: list[tuple[dict[str, Any], str | None]], *, done: bool):
++    async def handler(request: httpx.Request) -> httpx.Response:
++        return httpx.Response(
++            200,
++            headers={"content-type": "text/event-stream"},
++            content=_sse(chunks, done=done),
++        )
++
++    async with httpx.AsyncClient(
++        transport=httpx.MockTransport(handler), base_url="http://provider.test"
++    ) as client:
++        provider = OpenAICompatibleProvider(
++            base_url="http://provider.test/v1", model="test", client=client
++        )
++        return await provider.complete(ModelCallRequest(messages=[{"role": "user", "content": "x"}]))
++
++
++@pytest.mark.asyncio
++async def test_t04_explicit_zero_model_budget_blocks_request_and_tools(clean_harness, tmp_path):
++    result = await run_direct(
++        clean_harness,
++        tmp_path,
++        mode="complex",
++        tools=[
++            {"name": "company_query_list", "read_only": True, "parameters": {"type": "object"}},
++            {"name": "purchase_contract_list", "read_only": True, "parameters": {"type": "object"}},
++        ],
++        max_model_calls=0,
++    )
++    assert result["state"] == "incomplete"
++    assert result["stop_reason"] == "budget_exhausted"
++    assert result["budget"]["model_calls_limit"] == 0
++    assert result["budget"]["model_calls_used"] == 0
++    assert result["trace"]["model_calls"] == 0
++    assert clean_harness.requests == []
++    assert clean_harness.erp_app.state.calls == []
++
++
++@pytest.mark.asyncio
++async def test_zero_model_budget_also_blocks_approved_tool_replay():
++    provider = ScriptedProvider([ModelCallResponse(content="should not happen")])
++    executor = RecordingExecutor()
++    result = await FlashRunner(provider, tool_executor=executor).run(RunRequest(
++        messages=[{"role": "user", "content": "x"}],
++        mode=ExecutionMode.COMPLEX,
++        tool_specs=[ToolSpec(name="lookup", parameters={"type": "object"})],
++        max_model_calls=0,
++        max_tool_rounds=1,
++        approved_tool_calls=[{
++            "call_id": "approved-1", "name": "lookup", "arguments": {"q": "x"},
++        }],
++    ))
++    assert result.state.value == "incomplete"
++    assert result.stop_reason.value == "budget_exhausted"
++    assert provider.requests == []
++    assert executor.calls == []
++
++
++@pytest.mark.asyncio
++async def test_zero_tool_budget_removes_schema_and_rejects_model_tool_call():
++    provider = ScriptedProvider([ModelCallResponse(
++        tool_calls=[ToolCall(id="call-1", name="lookup", arguments={"q": "x"})],
++        finish_reason="tool_calls",
++    )])
++    executor = RecordingExecutor()
++    result = await FlashRunner(provider, tool_executor=executor).run(RunRequest(
++        messages=[{"role": "user", "content": "x"}],
++        mode=ExecutionMode.COMPLEX,
++        tool_specs=[ToolSpec(name="lookup", parameters={"type": "object"})],
++        max_tool_rounds=0,
++    ))
++    assert result.state.value == "incomplete"
++    assert result.stop_reason.value == "tool_budget_exhausted"
++    assert provider.requests[0].tools is None
++    assert provider.requests[0].tool_choice == "none"
++    assert executor.calls == []
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("finish_reason,done,arguments,expected_stop,expected_raw", [
++    ("length", True, '{"q":"x"}', "output_truncated", "length"),
++    (None, False, '{"q":"x"}', "stream_incomplete", None),
++    ("tool_calls", True, '{"q":', "invalid_tool_arguments", "tool_calls"),
++])
++async def test_t05_abnormal_tool_streams_never_execute(
++    finish_reason, done, arguments, expected_stop, expected_raw
++):
++    response = await _provider_response([
++        ({"tool_calls": [{
++            "index": 0,
++            "id": "call-1",
++            "function": {"name": "lookup", "arguments": arguments},
++        }]}, None),
++        ({}, finish_reason),
++    ], done=done)
++    assert response.tool_calls
++    executor = RecordingExecutor()
++    result = await _run_streamed_tool_response(response, executor)
++    assert result.state.value == "incomplete"
++    assert result.stop_reason.value == expected_stop
++    assert result.model_finish_reason == expected_raw
++    assert executor.calls == []
++
++
++async def _run_streamed_tool_response(response: ModelCallResponse, executor: RecordingExecutor):
++    provider = ScriptedProvider([response])
++    return await FlashRunner(provider, tool_executor=executor).run(RunRequest(
++        messages=[{"role": "user", "content": "x"}],
++        mode=ExecutionMode.COMPLEX,
++        tool_specs=[ToolSpec(name="lookup", parameters={"type": "object"})],
++        max_model_calls=1,
++        max_tool_rounds=1,
++    ))
++
++
++@pytest.mark.asyncio
++async def test_done_marker_is_protocol_evidence_without_finish_reason():
++    response = await _provider_response([({"content": "complete"}, None)], done=True)
++    assert response.finish_reason is None
++    assert response.stream_incomplete is False
++    result = await FlashRunner(ScriptedProvider([response])).run(RunRequest(
++        messages=[{"role": "user", "content": "x"}], mode=ExecutionMode.DIRECT,
++    ))
++    assert result.state.value == "completed"
++    assert result.model_finish_reason is None
++
++
++@pytest.mark.asyncio
++async def test_finish_frame_is_protocol_evidence_without_done_marker():
++    response = await _provider_response([({"content": "complete"}, "stop")], done=False)
++    assert response.finish_reason == "stop"
++    assert response.stream_incomplete is False
++    result = await FlashRunner(ScriptedProvider([response])).run(RunRequest(
++        messages=[{"role": "user", "content": "x"}], mode=ExecutionMode.DIRECT,
++    ))
++    assert result.state.value == "completed"
++    assert result.model_finish_reason == "stop"
++
++
++@pytest.mark.asyncio
++async def test_raw_finish_reasons_include_failed_recovery_request():
++    provider = ScriptedProvider([
++        ProviderError("timeout", kind="timeout"),
++        ModelCallResponse(content="recovered", finish_reason="stop"),
++    ])
++    result = await FlashRunner(provider).run(RunRequest(
++        messages=[{"role": "user", "content": "x"}],
++        mode=ExecutionMode.COMPLEX,
++        max_model_calls=2,
++        max_recovery_calls=1,
++    ))
++    assert result.state.value == "completed"
++    assert result.model_finish_reason == "stop"
++    assert result.metadata["model_finish_reasons"] == [None, "stop"]
++    assert result.trace.model_calls == 2
++    assert result.trace.recovery_calls == 1

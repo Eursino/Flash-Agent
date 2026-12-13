@@ -1,0 +1,78 @@
+# R1 default/parameterization consistency grep
+
+Generated with the repository search tool (ripgrep-backed); paths are relative to the worktree.
+
+## PG domestic default in README
+- pattern: `dockerproxy\.net/pgvector/pgvector:pg16`
+- result: 1 match
+```text
+README.md:92: - `postgres` 服务默认用 `dockerproxy.net/pgvector/pgvector:pg16`（`FA_PG_IMAGE` 可覆盖），数据落在命名卷 `postgres-data`（**必须本地盘**，
+```
+
+## PG domestic default in .env.example
+- pattern: `FA_PG_IMAGE=dockerproxy\.net/pgvector/pgvector:pg16`
+- result: 1 match
+```text
+deploy/.env.example:11: # FA_PG_IMAGE=dockerproxy.net/pgvector/pgvector:pg16
+```
+
+## PG domestic default in compose
+- pattern: `FA_PG_IMAGE:-dockerproxy\.net/pgvector/pgvector:pg16`
+- result: 1 match
+```text
+deploy/docker-compose.yml:53:     image: ${FA_PG_IMAGE:-dockerproxy.net/pgvector/pgvector:pg16}
+```
+
+## All build override entries
+- pattern: `^# FA_(BASE_IMAGE|PIP_INDEX|PIP_TRUSTED_HOST|APT_MIRROR|PGDG_MIRROR|PGDG_KEY_URL|PG_MAJOR)=`
+- result: 7 matches
+```text
+deploy/.env.example:21: # FA_BASE_IMAGE=
+deploy/.env.example:23: # FA_PIP_INDEX=
+deploy/.env.example:25: # FA_PIP_TRUSTED_HOST=
+deploy/.env.example:27: # FA_APT_MIRROR=
+deploy/.env.example:29: # FA_PGDG_MIRROR=
+deploy/.env.example:31: # FA_PGDG_KEY_URL=
+deploy/.env.example:33: # FA_PG_MAJOR=
+```
+
+## Trusted-host ARG in three Dockerfiles
+- pattern: `^ARG PIP_TRUSTED_HOST=mirrors\.aliyun\.com$`
+- result: 3 matches
+```text
+deploy/Dockerfile.console:15: ARG PIP_TRUSTED_HOST=mirrors.aliyun.com
+deploy/Dockerfile.runtime:12: ARG PIP_TRUSTED_HOST=mirrors.aliyun.com
+deploy/Dockerfile.node:12: ARG PIP_TRUSTED_HOST=mirrors.aliyun.com
+```
+
+## Trusted-host variable in three Dockerfiles
+- pattern: `--trusted-host "\$\{PIP_TRUSTED_HOST\}"`
+- result: 3 matches
+```text
+deploy/Dockerfile.console:61: RUN pip install --no-cache-dir -i "${PIP_INDEX}" --trusted-host "${PIP_TRUSTED_HOST}" -r requirements.txt
+deploy/Dockerfile.runtime:25: RUN pip install --no-cache-dir -i "${PIP_INDEX}" --trusted-host "${PIP_TRUSTED_HOST}" -r requirements.txt
+deploy/Dockerfile.node:24: RUN pip install --no-cache-dir -i "${PIP_INDEX}" --trusted-host "${PIP_TRUSTED_HOST}" -r requirements.txt
+```
+
+## Trusted-host compose interpolation
+- pattern: `PIP_TRUSTED_HOST: \$\{FA_PIP_TRUSTED_HOST:-mirrors\.aliyun\.com\}`
+- result: 1 match
+```text
+deploy/docker-compose.yml:31:   PIP_TRUSTED_HOST: ${FA_PIP_TRUSTED_HOST:-mirrors.aliyun.com}
+```
+
+## Old hardcoded trusted-host must be absent
+- pattern: `--trusted-host mirrors\.aliyun\.com`
+- result: 0 matches
+
+## Expired presigned query must be absent
+- pattern: `X-Amz-(Signature|Credential|Date|Expires)=`
+- result: 0 matches
+
+## Redacted presigned marker
+- pattern: `X-Amz-\*=<redacted>`
+- result: 2 matches
+```text
+docs/evidence/v14_build_mirrors/daocloud_probe.tsv:6: ...data?X-Amz-*=<redacted>
+docs/evidence/v14_build_mirrors/daocloud_probe.tsv:14: ...data?X-Amz-*=<redacted>
+```

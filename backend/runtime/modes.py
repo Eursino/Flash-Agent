@@ -35,7 +35,7 @@ class ModePolicy:
         hard = HARD_LIMITS[self.mode]
         return replace(
             self,
-            max_model_calls=max(1, min(self.max_model_calls, hard["max_model_calls"])),
+            max_model_calls=max(0, min(self.max_model_calls, hard["max_model_calls"])),
             max_tool_rounds=max(0, min(self.max_tool_rounds, hard["max_tool_rounds"])),
             max_recovery_calls=max(
                 0, min(self.max_recovery_calls, hard["max_recovery_calls"])
@@ -108,6 +108,8 @@ def resolve_policy(
         ),
     )
     policy = policy.clamp()
+    if policy.max_model_calls == 0 or policy.max_tool_rounds == 0:
+        policy = replace(policy, allow_tools=False, tool_choice="none")
     if allow_tools_override is not None and not allow_tools_override:
         policy = replace(policy, allow_tools=False, tool_choice="none")
     return policy

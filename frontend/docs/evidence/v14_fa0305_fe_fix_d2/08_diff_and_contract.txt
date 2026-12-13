@@ -1,0 +1,29 @@
+=== git status (porcelain) ===
+ M src/mocks/handlers/resources.ts
+ M tests/secretReferrers.test.ts
+ M tests/tokenUnitsGolden.test.ts
+?? docs/evidence/v14_fa0305_fe_fix_d2/
+=== diff numstat vs HEAD ===
+28	3	src/mocks/handlers/resources.ts
+36	0	tests/secretReferrers.test.ts
+65	3	tests/tokenUnitsGolden.test.ts
+=== 契约/生成类型/生产组件 diff（应为空）===
+=== 契约受管副本 MD5 ===
+724f75dd4151b79c39a462e064b8e5e0  docs/contracts/openapi.json
+724f75dd4151b79c39a462e064b8e5e0  tests/contract-snapshot/openapi.json
+9db108e7f947ba5a4e5a85961a0dbd93  src/api/generated/openapi.d.ts
+=== src/mocks 422 残留 ===
+0
+=== INVALID_PROVIDER_OPTION 命中 ===
+src/mocks/handlers/resources.ts:398: *    越界 :452-455 → 400 INVALID_PROVIDER_OPTION。
+src/mocks/handlers/resources.ts:400: * 仅 token 族错误才回 INVALID_PROVIDER_OPTION —— 按实机分派，不做一刀切。
+src/mocks/handlers/resources.ts:409:  return fail(400, 'INVALID_PROVIDER_OPTION', '表单校验失败', errors)
+tests/tokenUnitsGolden.test.ts:260:  it('非法单位 400 INVALID_PROVIDER_OPTION + 单条中文文案（1G/²/超大值）', async () => {
+tests/tokenUnitsGolden.test.ts:270:      // D2-MINOR-1（t_da705439）：token 单位/越界族按后端实机走 INVALID_PROVIDER_OPTION
+tests/tokenUnitsGolden.test.ts:272:      expect(err?.code).toBe('INVALID_PROVIDER_OPTION')
+tests/tokenUnitsGolden.test.ts:280:  //  token 族（POST/PATCH）= INVALID_PROVIDER_OPTION；非 token 族（name 等 Pydantic 字段）
+tests/tokenUnitsGolden.test.ts:282:  //  code 回退变异（INVALID_PROVIDER_OPTION→VALIDATION_ERROR，或一刀切全映射）必须使对应用例红。
+tests/tokenUnitsGolden.test.ts:283:  it('D2-MINOR-1：越界（max_tokens 超上限，合法整数）→ 400 INVALID_PROVIDER_OPTION', async () => {
+tests/tokenUnitsGolden.test.ts:292:    expect(err?.code).toBe('INVALID_PROVIDER_OPTION')
+tests/tokenUnitsGolden.test.ts:296:  it('D2-MINOR-1：PATCH token 族同样 → 400 INVALID_PROVIDER_OPTION', async () => {
+tests/tokenUnitsGolden.test.ts:308:    expect(err?.code).toBe('INVALID_PROVIDER_OPTION')

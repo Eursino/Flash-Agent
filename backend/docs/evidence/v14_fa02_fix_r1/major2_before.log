@@ -1,0 +1,5 @@
+# FA-02 R1 MAJOR-2 before probe @ 66a1f02
+# command: pytest tests/test_fa02_fix_r1.py -k 'wecom_entrypoint or legacy_fields'
+F.
+E       AssertionError: assert 'conversation' in {'reply': '当前仅有客户 ID：C42', 'succeeded': True, 'user_message': '', 'error': None, ...}
+1 failed, 1 passed in 1.49s

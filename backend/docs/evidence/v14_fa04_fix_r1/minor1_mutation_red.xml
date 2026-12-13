@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="4" time="0.546" timestamp="2026-12-12T19:16:24.967406+00:00" hostname="3c3f9104f4be"><testcase classname="tests.test_fa04_termination" name="test_empty_abnormal_stream_reports_no_valid_content[length]" time="0.007"><failure message="AssertionError: assert '模型输出已被截断，以下仅为部分结果，本次执行未完成。' == '模型输出已达到长度上限，...容，请重试或缩小问题范围。'&#10;  &#10;  - 模型输出已达到长度上限，本次未返回有效内容，请重试或缩小问题范围。&#10;  + 模型输出已被截断，以下仅为部分结果，本次执行未完成。">finish_reason = 'length', done = True, expected_stop = 'output_truncated'
+expected_message = '模型输出已达到长度上限，本次未返回有效内容，请重试或缩小问题范围。'
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("finish_reason,done,expected_stop,expected_message", [
+        (
+            "length", True, "output_truncated",
+            "模型输出已达到长度上限，本次未返回有效内容，请重试或缩小问题范围。",
+        ),
+        (
+            None, False, "stream_incomplete",
+            "模型响应流未完整结束，本次未返回有效内容，请重试或缩小问题范围。",
+        ),
+    ], ids=["length", "eof"])
+    async def test_empty_abnormal_stream_reports_no_valid_content(
+        finish_reason, done, expected_stop, expected_message
+    ):
+        chunks: list[tuple[dict[str, Any], str | None]] = [({"reasoning_content": "reasoning only"}, None)]
+        if finish_reason is not None:
+            chunks.append(({}, finish_reason))
+        response = await _provider_response(chunks, done=done)
+        assert not response.content
+    
+        result = await FlashRunner(ScriptedProvider([response])).run(RunRequest(
+            messages=[{"role": "user", "content": "x"}], mode=ExecutionMode.DIRECT,
+        ))
+    
+        assert not result.final_content
+        assert result.state.value == "incomplete"
+        assert result.stop_reason.value == expected_stop
+&gt;       assert result.user_message == expected_message
+E       AssertionError: assert '模型输出已被截断，以下仅为部分结果，本次执行未完成。' == '模型输出已达到长度上限，...容，请重试或缩小问题范围。'
+E         
+E         - 模型输出已达到长度上限，本次未返回有效内容，请重试或缩小问题范围。
+E         + 模型输出已被截断，以下仅为部分结果，本次执行未完成。
+
+tests/test_fa04_termination.py:185: AssertionError</failure></testcase><testcase classname="tests.test_fa04_termination" name="test_empty_abnormal_stream_reports_no_valid_content[eof]" time="0.003"><failure message="AssertionError: assert '模型响应流未完整结束，以下仅为部分结果，本次执行未完成。' == '模型响应流未完整结束，本...容，请重试或缩小问题范围。'&#10;  &#10;  - 模型响应流未完整结束，本次未返回有效内容，请重试或缩小问题范围。&#10;  + 模型响应流未完整结束，以下仅为部分结果，本次执行未完成。">finish_reason = None, done = False, expected_stop = 'stream_incomplete'
+expected_message = '模型响应流未完整结束，本次未返回有效内容，请重试或缩小问题范围。'
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("finish_reason,done,expected_stop,expected_message", [
+        (
+            "length", True, "output_truncated",
+            "模型输出已达到长度上限，本次未返回有效内容，请重试或缩小问题范围。",
+        ),
+        (
+            None, False, "stream_incomplete",
+            "模型响应流未完整结束，本次未返回有效内容，请重试或缩小问题范围。",
+        ),
+    ], ids=["length", "eof"])
+    async def test_empty_abnormal_stream_reports_no_valid_content(
+        finish_reason, done, expected_stop, expected_message
+    ):
+        chunks: list[tuple[dict[str, Any], str | None]] = [({"reasoning_content": "reasoning only"}, None)]
+        if finish_reason is not None:
+            chunks.append(({}, finish_reason))
+        response = await _provider_response(chunks, done=done)
+        assert not response.content
+    
+        result = await FlashRunner(ScriptedProvider([response])).run(RunRequest(
+            messages=[{"role": "user", "content": "x"}], mode=ExecutionMode.DIRECT,
+        ))
+    
+        assert not result.final_content
+        assert result.state.value == "incomplete"
+        assert result.stop_reason.value == expected_stop
+&gt;       assert result.user_message == expected_message
+E       AssertionError: assert '模型响应流未完整结束，以下仅为部分结果，本次执行未完成。' == '模型响应流未完整结束，本...容，请重试或缩小问题范围。'
+E         
+E         - 模型响应流未完整结束，本次未返回有效内容，请重试或缩小问题范围。
+E         + 模型响应流未完整结束，以下仅为部分结果，本次执行未完成。
+
+tests/test_fa04_termination.py:185: AssertionError</failure></testcase><testcase classname="tests.test_fa04_termination" name="test_nonempty_abnormal_stream_keeps_partial_result_message[length]" time="0.003" /><testcase classname="tests.test_fa04_termination" name="test_nonempty_abnormal_stream_keeps_partial_result_message[eof]" time="0.003" /></testsuite></testsuites>

@@ -1,0 +1,35 @@
+{
+  "task": "t_680b1b99",
+  "branch": "v1.4/fa03-equiv-l4",
+  "baseline": "7eb2a1a5",
+  "n1_checkpoint": "a2b94f2",
+  "n2_checkpoint": "cf5f33c",
+  "production_changed_files_from_baseline": [],
+  "full_matrix_rerun": false,
+  "targeted_fa03_runtime": {
+    "tests": 29,
+    "failures": 0,
+    "errors": 0
+  },
+  "focused_regression": {
+    "files": 12,
+    "tests": 222,
+    "failures": 0,
+    "errors": 0,
+    "duration_seconds": 111.68
+  },
+  "legacy_shape": {
+    "base_top_level_keys": 23,
+    "after_top_level_keys": 23,
+    "before_top_level_keys": 29,
+    "base_after_hard_diff_count": 0,
+    "base_after_equal": true,
+    "projection_rejected": true
+  },
+  "readme_replay_post_commit": {
+    "probe_exit": 0,
+    "compare_exit": 0,
+    "git_status_lines": 0
+  },
+  "containers_started": 0
+}

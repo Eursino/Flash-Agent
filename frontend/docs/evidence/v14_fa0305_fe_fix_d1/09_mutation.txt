@@ -1,0 +1,155 @@
+# D1 变异承重记录（提交树 a652594 上执行，变异仅临时写入工作区，逐次还原）
+
+## 基线 sha256（提交树 ops.ts）
+518a07903cb31d272071b067bed287c1eee5763ccf77ea4dc9d3ab00292af8c4  src/mocks/handlers/ops.ts
+
+=================== /tmp/d1_mut_a.txt ===================
+### 变异 M-D1a：ops.ts:168 fail(400→422)（L4 缺 prompt 分支）
+### 2026-12-13T11:32:32Z
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v14Fa0305Fe.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/v14-fe
+
+(node:20750) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/v14Fa0305Fe.test.ts (37 tests | 1 failed) 6579ms
+     × L4 缺 prompt → 400 VALIDATION_ERROR（实机口径，非 422） 24ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > L4 缺 prompt → 400 VALIDATION_ERROR（实机口径，非 422）
+AssertionError: expected 422 to be 400 // Object.is equality
+
+- Expected
++ Received
+
+- 400
++ 422
+
+ ❯ expectApiError tests/v14Fa0305Fe.test.ts:165:36
+    163|   }
+    164|   expect(err, `应抛出 ${code}`).toBeInstanceOf(ApiError)
+    165|   expect((err as ApiError).status).toBe(status)
+       |                                    ^
+    166|   expect((err as ApiError).code).toBe(code)
+    167| }
+ ❯ tests/v14Fa0305Fe.test.ts:542:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 36 passed (37)
+   Start at  11:32:33
+   Duration  10.41s (transform 1.57s, setup 0ms, import 3.10s, tests 6.58s, environment 540ms)
+
+VITEST_RC=1
+
+=================== /tmp/d1_mut_b.txt ===================
+### 变异 M-D1b：ops.ts:74 fail(400→422)（操作 reason 空白分支）
+### 2026-12-13T11:32:53Z
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v14Fa0305Fe.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/v14-fe
+
+(node:20846) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/v14Fa0305Fe.test.ts (37 tests | 1 failed) 6594ms
+     × 操作创建：reason 空白 → 400 VALIDATION_ERROR（审计要求，非 422） 24ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > 操作创建：reason 空白 → 400 VALIDATION_ERROR（审计要求，非 422）
+AssertionError: expected 422 to be 400 // Object.is equality
+
+- Expected
++ Received
+
+- 400
++ 422
+
+ ❯ expectApiError tests/v14Fa0305Fe.test.ts:165:36
+    163|   }
+    164|   expect(err, `应抛出 ${code}`).toBeInstanceOf(ApiError)
+    165|   expect((err as ApiError).status).toBe(status)
+       |                                    ^
+    166|   expect((err as ApiError).code).toBe(code)
+    167| }
+ ❯ tests/v14Fa0305Fe.test.ts:551:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 36 passed (37)
+   Start at  11:32:54
+   Duration  10.42s (transform 1.57s, setup 0ms, import 3.10s, tests 6.59s, environment 529ms)
+
+VITEST_RC=1
+
+=================== /tmp/d1_mut_c.txt ===================
+### 变异 M-D1c：ops.ts:77 fail(400→422)（缺 Idempotency-Key 分支）
+### 2026-12-13T11:33:12Z
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v14Fa0305Fe.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/v14-fe
+
+(node:20924) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/v14Fa0305Fe.test.ts (37 tests | 1 failed) 6660ms
+     × 操作创建：缺 Idempotency-Key → 400 IDEMPOTENCY_KEY_REQUIRED（实机口径，非 422） 24ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/v14Fa0305Fe.test.ts > MSW 镜像：execution_profile 校验与结果字段 > 操作创建：缺 Idempotency-Key → 400 IDEMPOTENCY_KEY_REQUIRED（实机口径，非 422）
+AssertionError: expected 422 to be 400 // Object.is equality
+
+- Expected
++ Received
+
+- 400
++ 422
+
+ ❯ tests/v14Fa0305Fe.test.ts:570:24
+    568|       validateStatus: () => true,
+    569|     })
+    570|     expect(res.status).toBe(400)
+       |                        ^
+    571|     expect((res.data as { error: { code: string } }).error.code).toBe(…
+    572|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 36 passed (37)
+   Start at  11:33:13
+   Duration  10.50s (transform 1.57s, setup 0ms, import 3.10s, tests 6.66s, environment 533ms)
+
+VITEST_RC=1
+
+=================== 还原后定向复跑 /tmp/d1_restore.txt ===================
+### 还原后定向复跑 2026-12-13T11:33:23Z
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v14Fa0305Fe.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/v14-fe
+
+(node:20984) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  1 passed (1)
+      Tests  37 passed (37)
+   Start at  11:33:24
+   Duration  10.48s (transform 1.58s, setup 0ms, import 3.11s, tests 6.65s, environment 530ms)
+
+VITEST_RC=0
+
+## 三次还原后 sha256（应与基线一致）
+518a07903cb31d272071b067bed287c1eee5763ccf77ea4dc9d3ab00292af8c4  src/mocks/handlers/ops.ts
+RESTORED_IDENTICAL=True
+## 工作区状态（应仅剩未跟踪证据目录）
+?? docs/evidence/v14_fa0305_fe_fix_d1/

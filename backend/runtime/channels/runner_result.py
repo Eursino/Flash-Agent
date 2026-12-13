@@ -22,6 +22,7 @@ Provider 故障时 ``runtime/service.py::_channel_runner`` 只取 ``final_conten
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -34,6 +35,39 @@ TOOL_CALL_FAILED = "TOOL_CALL_FAILED"
 
 #: 工具回执既没给 ``error_code`` 也没给原因时的兜底错误码（回执仍要可判定）。
 DEFAULT_TOOL_FAILURE_ERROR = "TOOL_CALL_ERROR"
+
+_CONVERSATION_SECRET_KEYS = frozenset({
+    "api_key", "api_key_ref", "authorization", "password", "secret", "token",
+})
+_CONVERSATION_BODY_KEYS = frozenset({
+    "arguments", "body", "content", "messages", "raw_arguments", "text",
+})
+_CONVERSATION_CALL_ID_KEYS = frozenset({
+    "call_id", "executed_call_ids", "tool_call_id", "tool_call_ids", "tool_result_refs",
+})
+
+
+def _redacted_conversation(value: Any) -> Any:
+    """Deep-copy conversation evidence while dropping secrets, bodies and real call ids."""
+    if isinstance(value, Mapping):
+        redacted: dict[str, Any] = {}
+        for key, item in value.items():
+            normalized = str(key).lower()
+            if normalized in _CONVERSATION_SECRET_KEYS or normalized in _CONVERSATION_BODY_KEYS:
+                continue
+            if normalized in _CONVERSATION_CALL_ID_KEYS:
+                if isinstance(item, list):
+                    redacted[str(key)] = ["<call_id>"] * len(item)
+                else:
+                    redacted[str(key)] = "<call_id>" if item else ""
+                continue
+            redacted[str(key)] = _redacted_conversation(item)
+        return redacted
+    if isinstance(value, list):
+        return [_redacted_conversation(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_redacted_conversation(item) for item in value)
+    return deepcopy(value)
 
 
 @dataclass(slots=True)
@@ -71,6 +105,8 @@ class ChannelRunResult:
     #: 本次执行**真实执行过**的工具调用（MAJOR-1：回执/审批项必须能事后核验
     #: 「批准 A 之后到底执行了什么」，而不是只有一句自然语言回复）。
     executed_tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    #: FA-02：脱敏配置快照 + 按轮记录；仅在生产入口提供时增量出现在 as_dict()。
+    conversation: dict[str, Any] | None = None
 
     @classmethod
     def from_execute_result(cls, result: Mapping[str, Any]) -> "ChannelRunResult":
@@ -108,6 +144,8 @@ class ChannelRunResult:
             for item in tool_results
             if not item.get("is_error") and item.get("call_id")
         ]
+        metadata = result.get("metadata")
+        conversation = metadata.get("conversation") if isinstance(metadata, Mapping) else None
         succeeded = bool(result.get("succeeded"))
         if executed and not succeeded:
             run_status = "incomplete" if str(state or "") == "incomplete" else "failed"
@@ -128,6 +166,10 @@ class ChannelRunResult:
             executed_call_ids=executed_call_ids,
             run_status=run_status,
             executed_tool_calls=executed_tool_calls,
+            conversation=(
+                _redacted_conversation(conversation)
+                if isinstance(conversation, Mapping) else None
+            ),
         )
 
     @property
@@ -201,7 +243,7 @@ class ChannelRunResult:
         return "RUNNER_OK"
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "reply": self.reply,
             "succeeded": self.succeeded,
             "user_message": self.user_message,
@@ -217,6 +259,9 @@ class ChannelRunResult:
             "run_status": self.run_status,
             "executed_tool_calls": [dict(item) for item in self.executed_tool_calls],
         }
+        if self.conversation is not None:
+            payload["conversation"] = _redacted_conversation(self.conversation)
+        return payload
 
 
 @dataclass(slots=True)

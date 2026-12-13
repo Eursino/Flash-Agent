@@ -16,10 +16,37 @@ import { useJobWatch } from '@/composables/useJobWatch'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime, formatDurationMs, formatNumber } from '@/utils/format'
 import { TEST_DISPLAY, TEST_LEVEL_LABELS, isTerminalTest, isUnresolvedIntercept, testStatusDisplay, UNRESOLVED_FINISH_LABEL } from '@/utils/stateMachine'
+import {
+  EXECUTION_PROFILE_CAPABILITY,
+  EXECUTION_PROFILE_LABELS,
+  EXECUTION_PROFILE_LEVELS,
+  EXECUTION_PROFILE_OMITTED_LABEL,
+  businessStatusDisplay,
+  differenceFlagLabel,
+  differenceFlags,
+  differenceRows,
+  effectiveBudgetOf,
+  effectiveProfileIdOf,
+  evaluationBasisLabel,
+  executionProfileLabel,
+  formatBudget,
+  hasExecutionProfile,
+  isBusinessEvaluated,
+  isTechnicalBusinessDivergence,
+  missingStepsOf,
+  modelSourceDisplay,
+  modelSourceOf,
+  profileSummaryOf,
+  runtimeSupportsExecutionProfile,
+  taskReasonLabel,
+  technicalPassDisplay,
+  visibleToolsOf,
+  zeroToolNoteOf,
+} from '@/utils/testResult'
 import PageState from '@/components/PageState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import type {
-  CreateTestRequest, Page, Profile, RunnerMode, RuntimeInfo,
+  CreateTestRequest, ExecutionProfile, Page, Profile, RunnerMode, RuntimeInfo,
   TestLevel, TestMetrics, TestRun, TestStatus, ToolPolicy,
 } from '@/api/types'
 
@@ -77,7 +104,7 @@ const runtimeName = (id: string): string =>
 const createVisible = ref(false)
 const creating = ref(false)
 const profiles = ref<Profile[]>([])
-const form = reactive<CreateTestRequest & { runtime_id: string }>({
+const form = reactive<CreateTestRequest & { runtime_id: string; mode: RunnerMode }>({
   runtime_id: '',
   level: 'health',
   mode: 'fast_tool',
@@ -90,6 +117,32 @@ const form = reactive<CreateTestRequest & { runtime_id: string }>({
   dry_run: false,
 })
 
+/** FA-03 执行口径：新界面优先「按运行时配置复现」；omit = 省略字段 = 旧客户端行为（后端维持原口径） */
+const executionProfile = ref<ExecutionProfile | 'omit'>('runtime_equivalent')
+const profileClearedByExplicit = ref(false)
+
+/** execution_profile 仅适用于 L4（后端非 L4 → 400 EXECUTION_PROFILE_REQUIRES_L4） */
+const isL4Level = computed(() => EXECUTION_PROFILE_LEVELS.includes(form.level))
+const selectedRuntime = computed<RuntimeInfo | null>(
+  () => runtimes.value.find((r) => r.id === form.runtime_id) ?? null,
+)
+/** null = capabilities 字段缺失（未知，交后端裁决）；false = Runtime 未声明能力 */
+const runtimeProfileSupport = computed(() => runtimeSupportsExecutionProfile(selectedRuntime.value))
+/** Runtime 未声明能力 → 显式报错，禁止悄悄降级为旧行为（后端 409 RUNTIME_CAPABILITY_UNSUPPORTED） */
+const profileCapabilityBlocked = computed(
+  () => isL4Level.value && executionProfile.value !== 'omit' && runtimeProfileSupport.value === false,
+)
+
+// explicit 不接受 profile_id（后端 400 PROFILE_REQUIRES_RUNTIME_EQUIVALENT）
+watch(executionProfile, (v) => {
+  if (v === 'explicit' && form.profile_id) {
+    form.profile_id = undefined
+    profileClearedByExplicit.value = true
+  } else {
+    profileClearedByExplicit.value = false
+  }
+})
+
 async function openCreate(): Promise<void> {
   form.runtime_id = runtimeFilter.value || runtimes.value[0]?.id || ''
   createVisible.value = true
@@ -99,6 +152,17 @@ async function openCreate(): Promise<void> {
 async function submitCreate(): Promise<void> {
   if (!form.runtime_id) { ElMessage.warning('请选择 Runtime'); return }
   if (!form.prompt.trim()) { ElMessage.warning('请输入测试提示词'); return }
+  if (executionProfile.value === 'explicit' && form.profile_id) {
+    ElMessage.error('显式指定（explicit）不接受 Profile：请清空 Profile 或改用「按运行时配置复现」')
+    return
+  }
+  if (profileCapabilityBlocked.value) {
+    ElMessage.error(
+      `当前 Runtime 未声明 ${EXECUTION_PROFILE_CAPABILITY} 能力，提交将被后端拒绝（409）；` +
+      `系统不会自动降级，请升级 Runtime 或显式选择「${EXECUTION_PROFILE_OMITTED_LABEL}」`,
+    )
+    return
+  }
   try {
     await ElMessageBox.confirm(
       `将在 Runtime 上发起 ${TEST_LEVEL_LABELS[form.level]} 测试（${MODE_LABELS[form.mode]}，工具策略：${TOOL_POLICY_LABELS[form.tool_policy]}）。测试会消耗模型配额，确认发起？`,
@@ -111,12 +175,16 @@ async function submitCreate(): Promise<void> {
     const { runtime_id, ...body } = form
     // N-M1：契约 TestCreate.timeout_seconds le=300 —— 提交前兜底截断（表单 :max 已 300）
     const timeoutClamped = Math.min(300, Math.max(1, Math.round(Number(body.timeout_seconds) || 40)))
-    // B-10：Idempotency-Key 由 api client 对写操作自动附带
-    const run = await testsApi.create(runtime_id, {
+    const payload: CreateTestRequest = {
       ...body,
       timeout_seconds: timeoutClamped,
       profile_id: form.profile_id || undefined,
-    })
+    }
+    // 仅 L4 发送 execution_profile；非 L4 发送会触发后端 400 EXECUTION_PROFILE_REQUIRES_L4
+    if (isL4Level.value && executionProfile.value !== 'omit') payload.execution_profile = executionProfile.value
+    else delete payload.execution_profile
+    // B-10：Idempotency-Key 由 api client 对写操作自动附带
+    const run = await testsApi.create(runtime_id, payload)
     ElMessage.success('测试已接受，Job 已创建')
     createVisible.value = false
     if (runtimeFilter.value === runtime_id) await list.reload()
@@ -140,6 +208,39 @@ const testWatch = useJobWatch<TestRun>(
 const run = computed(() => testWatch.data.value)
 const runMetrics = computed<TestMetrics>(() => run.value?.metrics ?? {})
 const runResult = computed(() => run.value?.result)
+
+// --- FA-05 业务结果（与技术判据分离；无可靠判据一律「未评估」） ------------------
+const businessDisplay = computed(() => businessStatusDisplay(runResult.value))
+const businessEvaluated = computed(() => isBusinessEvaluated(runResult.value))
+const technicalDisplay = computed(() => technicalPassDisplay(runResult.value))
+const technicalBusinessDivergence = computed(() => isTechnicalBusinessDivergence(runResult.value))
+const missingSteps = computed(() => missingStepsOf(runResult.value))
+
+// --- 预置用例分栏：model_source=fixture 标记「模拟模型」 -------------------------
+const modelSourceTag = computed(() => modelSourceDisplay(runResult.value))
+const modelSourceStats = computed(() => {
+  const stats = {
+    runtime: { total: 0, passed: 0 },
+    fixture: { total: 0, passed: 0 },
+    unknown: { total: 0, passed: 0 },
+  }
+  for (const item of filteredItems.value) {
+    const bucket = stats[modelSourceOf(item.result)]
+    bucket.total += 1
+    if (item.result?.passed === true) bucket.passed += 1
+  }
+  return stats
+})
+
+// --- FA-03 实际配置差异（按 execution_profile 门控出现） ------------------------
+const showExecutionProfilePanel = computed(() => hasExecutionProfile(runResult.value))
+const differenceTable = computed(() => differenceRows(runResult.value?.differences ?? null))
+const differenceFlagList = computed(() => differenceFlags(runResult.value?.differences ?? null))
+const visibleTools = computed(() => visibleToolsOf(runResult.value))
+const effectiveBudget = computed(() => effectiveBudgetOf(runResult.value))
+const profileSummary = computed(() => profileSummaryOf(runResult.value))
+const effectiveProfileId = computed(() => effectiveProfileIdOf(runResult.value))
+const zeroToolNote = computed(() => zeroToolNoteOf(runResult.value))
 
 function openDetail(id: string): void {
   detailId.value = id
@@ -188,6 +289,13 @@ onMounted(async () => {
     />
 
     <PageState :loading="list.loading.value" :error="list.error.value" :empty="list.isEmpty.value" empty-text="暂无测试记录" @retry="list.reload()">
+      <!-- 预置用例分栏：model_source=fixture 为「模拟模型」，不与真实模型结果混算 -->
+      <div class="fa-toolbar" data-test="model-source-stats" style="margin-bottom: 8px">
+        <span class="fa-muted">当前页分栏统计：</span>
+        <el-tag type="success" effect="plain" size="small" data-test="stats-runtime">真实模型 {{ modelSourceStats.runtime.total }} 条 · 通过 {{ modelSourceStats.runtime.passed }}</el-tag>
+        <el-tag type="warning" effect="plain" size="small" data-test="stats-fixture">模拟模型 {{ modelSourceStats.fixture.total }} 条 · 通过 {{ modelSourceStats.fixture.passed }}</el-tag>
+        <el-tag v-if="modelSourceStats.unknown.total" type="info" effect="plain" size="small" data-test="stats-unknown">未标注 {{ modelSourceStats.unknown.total }} 条</el-tag>
+      </div>
       <el-table :data="filteredItems" border stripe>
         <el-table-column label="Runtime" min-width="130">
           <template #default="{ row }">{{ runtimeName(row.runtime_id) }}</template>
@@ -226,6 +334,20 @@ onMounted(async () => {
         <el-table-column label="创建时间" width="150">
           <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
         </el-table-column>
+        <el-table-column label="模型来源" width="110">
+          <template #default="{ row }">
+            <el-tag
+              v-if="modelSourceOf((row as TestRun).result) !== 'unknown'"
+              :type="modelSourceDisplay((row as TestRun).result).tag"
+              size="small"
+              effect="plain"
+              :data-test="`test-model-source-${(row as TestRun).id}`"
+            >
+              {{ modelSourceDisplay((row as TestRun).result).label }}
+            </el-tag>
+            <span v-else class="fa-muted">—</span>
+          </template>
+        </el-table-column>
         <el-table-column label="操作" width="110" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
@@ -252,12 +374,12 @@ onMounted(async () => {
     <el-dialog v-model="createVisible" title="发起测试" width="680px" destroy-on-close>
       <el-form label-width="130px">
         <el-form-item label="Runtime" required>
-          <el-select v-model="form.runtime_id" filterable style="width: 100%">
+          <el-select v-model="form.runtime_id" filterable style="width: 100%" data-test="create-runtime-select">
             <el-option v-for="r in runtimes" :key="r.id" :label="r.name" :value="r.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="测试级别">
-          <el-select v-model="form.level" style="width: 100%">
+          <el-select v-model="form.level" style="width: 100%" data-test="create-level-select">
             <el-option v-for="l in LEVELS" :key="l" :label="TEST_LEVEL_LABELS[l]" :value="l" />
           </el-select>
         </el-form-item>
@@ -281,10 +403,37 @@ onMounted(async () => {
             title="L3 使用 Runtime 已配置的 MCP 连接（服务端解析），无需在此指定服务器。"
           />
         </el-form-item>
-        <el-form-item v-if="form.level === 'agent_e2e' || form.level === 'release_smoke'" label="Profile">
-          <el-select v-model="form.profile_id" clearable filterable style="width: 100%">
+        <el-form-item v-if="isL4Level" label="执行口径">
+          <el-radio-group v-model="executionProfile" data-test="execution-profile-group">
+            <el-radio value="runtime_equivalent">{{ EXECUTION_PROFILE_LABELS.runtime_equivalent }}</el-radio>
+            <el-radio value="explicit">{{ EXECUTION_PROFILE_LABELS.explicit }}</el-radio>
+            <el-radio value="omit">{{ EXECUTION_PROFILE_OMITTED_LABEL }}</el-radio>
+          </el-radio-group>
+          <div class="fa-muted" data-test="execution-profile-hint" style="margin-top: 4px">
+            <template v-if="executionProfile === 'runtime_equivalent'">按 Runtime 生效配置、授权工具与隔离历史复现（可选已发布 Profile）——新界面推荐口径。</template>
+            <template v-else-if="executionProfile === 'explicit'">保留调用者显式指定的工具、参数与提示词，用于单项测试；不接受 Profile。</template>
+            <template v-else>不发送 execution_profile 字段，后端维持旧客户端行为。</template>
+          </div>
+        </el-form-item>
+        <el-form-item v-if="!isL4Level" label="执行口径">
+          <span class="fa-muted" data-test="execution-profile-l4-only">execution_profile 仅适用于 L4（agent_e2e / release_smoke）；当前级别不发送该字段。</span>
+        </el-form-item>
+        <el-form-item v-if="isL4Level" label="Profile">
+          <el-select
+            v-model="form.profile_id"
+            clearable
+            filterable
+            style="width: 100%"
+            :disabled="executionProfile === 'explicit'"
+            data-test="execution-profile-profile-select"
+          >
             <el-option v-for="p in profiles" :key="p.id" :label="p.name" :value="p.id" />
           </el-select>
+          <span v-if="executionProfile === 'explicit'" class="fa-muted" data-test="explicit-profile-disabled">
+            显式指定（explicit）不接受 Profile（后端 400 PROFILE_REQUIRES_RUNTIME_EQUIVALENT）。
+            <!-- R1-MINOR-1：原 v-else-if 与本 v-if 互斥 → 提示恒不可达；并入 explicit 分支（可随清空事件出现） -->
+            <span v-if="profileClearedByExplicit" data-test="explicit-profile-cleared">已清空 Profile：切换为显式指定时自动移除。</span>
+          </span>
         </el-form-item>
         <el-form-item label="超时（秒）">
           <!-- N-M1：契约 TestCreate.timeout_seconds le=300（原 600 超限 → 真实后端 400） -->
@@ -295,6 +444,26 @@ onMounted(async () => {
           <span class="fa-muted" style="margin-left: 8px">opt-in：仅保存脱敏摘要</span>
         </el-form-item>
       </el-form>
+      <el-alert
+        v-if="profileCapabilityBlocked"
+        data-test="execution-profile-capability-error"
+        type="error"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 8px"
+        title="当前 Runtime 不支持 execution_profile"
+        :description="`所选 Runtime 未声明 ${EXECUTION_PROFILE_CAPABILITY} 能力，提交将被后端拒绝（409 RUNTIME_CAPABILITY_UNSUPPORTED）。系统不会自动降级为旧行为：请升级 Runtime，或显式选择「${EXECUTION_PROFILE_OMITTED_LABEL}」。`"
+      />
+      <el-alert
+        v-if="isL4Level && executionProfile === 'explicit'"
+        data-test="explicit-zero-tools-note"
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 8px"
+        title="显式指定：本次仅测模型回复"
+        description="当前表单未提交工具清单（零工具），Runtime 会在结果中标记 zero_tool_reason=model_only 与「本次仅测模型回复」；该标记不代表工具执行成功。"
+      />
       <el-alert
         type="info"
         :closable="false"
@@ -342,6 +511,96 @@ onMounted(async () => {
             style="margin-bottom: 12px"
           />
         </template>
+
+        <!-- FA-05 业务结果：与技术判据分离展示；旧记录缺业务字段 → 如实「未评估」 -->
+        <div v-if="runResult" class="fa-panel" data-test="business-result-panel">
+          <div class="fa-toolbar">
+            <span class="fa-panel-title">业务结果（FA-05）</span>
+            <el-tag :type="businessDisplay.tag" data-test="business-status-tag">{{ businessDisplay.label }}</el-tag>
+            <el-tag :type="technicalDisplay.tag" effect="plain" data-test="technical-passed-tag">{{ technicalDisplay.label }}</el-tag>
+            <el-tag
+              :type="runResult.passed === true ? 'success' : runResult.passed === false ? 'danger' : 'info'"
+              effect="plain"
+              data-test="overall-passed-tag"
+            >
+              总体：{{ runResult.passed === true ? '通过' : runResult.passed === false ? '未通过' : '未定' }}
+            </el-tag>
+            <el-tag :type="modelSourceTag.tag" effect="plain" data-test="detail-model-source-tag">{{ modelSourceTag.label }}</el-tag>
+          </div>
+          <el-alert
+            v-if="technicalBusinessDivergence"
+            data-test="technical-business-divergence"
+            type="warning"
+            :closable="false"
+            show-icon
+            style="margin: 6px 0"
+            title="技术通过，但业务未成功"
+            description="技术判据（technical_passed）与业务状态（task_status）不一致：不能把 Runner 的技术终止或非空回答当作业务完成。"
+          />
+          <el-descriptions :column="2" border size="small">
+            <el-descriptions-item label="业务状态">
+              <span data-test="business-status-raw">{{ businessEvaluated ? String(runResult.task_status ?? '') : '—' }}</span>
+              <span class="fa-muted">（{{ businessDisplay.label }}）</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="判定依据">
+              <span data-test="evaluation-basis">{{ businessEvaluated ? evaluationBasisLabel(runResult.evaluation_basis) : '—' }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="原因码">
+              <span data-test="task-reason">{{ businessEvaluated ? taskReasonLabel(runResult.task_reason) : '未评估' }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="模型结束原因">{{ runResult.model_finish_reason ?? '—' }}</el-descriptions-item>
+          </el-descriptions>
+          <div v-if="missingSteps.length" style="margin-top: 8px">
+            <p class="fa-muted">未完成的必要步骤（missing_steps）：</p>
+            <ul class="fa-missing-steps" data-test="missing-steps">
+              <li v-for="(step, i) in missingSteps" :key="i">{{ step }}</li>
+            </ul>
+          </div>
+          <p v-else class="fa-muted" data-test="missing-steps-empty">无缺失步骤记录。</p>
+        </div>
+
+        <!-- FA-03 实际配置差异：仅在实际执行口径存在时出现（后端按 execution_profile 门控写入） -->
+        <div v-if="runResult && showExecutionProfilePanel" class="fa-panel" data-test="execution-profile-panel">
+          <div class="fa-toolbar">
+            <span class="fa-panel-title">实际配置（FA-03）</span>
+            <el-tag type="primary" data-test="execution-profile-value">{{ executionProfileLabel(runResult.execution_profile) }}</el-tag>
+            <el-tag :type="modelSourceTag.tag" effect="plain">{{ modelSourceTag.label }}</el-tag>
+            <el-tag v-if="zeroToolNote" type="warning" data-test="zero-tool-note">{{ zeroToolNote }}</el-tag>
+          </div>
+          <el-descriptions :column="2" border size="small">
+            <el-descriptions-item label="实际 Profile"><span data-test="effective-profile">{{ effectiveProfileId }}</span></el-descriptions-item>
+            <el-descriptions-item label="Profile 版本">{{ profileSummary?.version ?? '—' }}</el-descriptions-item>
+            <el-descriptions-item label="提示词（字符 / tokens）">
+              {{ profileSummary ? `${profileSummary.prompt_chars ?? profileSummary.chars ?? '—'} / ${profileSummary.prompt_tokens ?? profileSummary.tokens ?? '—'}` : '—' }}
+            </el-descriptions-item>
+            <el-descriptions-item label="有效预算"><span data-test="effective-budget">{{ formatBudget(effectiveBudget) }}</span></el-descriptions-item>
+            <el-descriptions-item label="可见工具" :span="2">
+              <span v-if="visibleTools.length" data-test="visible-tools">{{ visibleTools.join('、') }}</span>
+              <span v-else class="fa-muted" data-test="visible-tools-empty">（无可见工具）</span>
+            </el-descriptions-item>
+          </el-descriptions>
+          <table v-if="differenceTable.length" class="fa-diff-table" data-test="difference-table">
+            <thead>
+              <tr><th>项目</th><th>请求</th><th>实际</th><th>是否差异</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in differenceTable" :key="row.key" :data-test="`difference-row-${row.key}`">
+                <td>{{ row.label }}</td>
+                <td>{{ row.requested }}</td>
+                <td>{{ row.effective }}</td>
+                <td>
+                  <el-tag :type="row.differs ? 'warning' : 'info'" size="small" effect="plain">
+                    {{ row.differs ? '有差异' : '一致' }}
+                  </el-tag>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="differenceFlagList.length" class="fa-toolbar" data-test="difference-flags" style="margin-top: 8px">
+            <span class="fa-muted">差异标记：</span>
+            <el-tag v-for="flag in differenceFlagList" :key="flag" type="info" size="small" effect="plain">{{ differenceFlagLabel(flag) }}</el-tag>
+          </div>
+        </div>
 
         <el-tabs>
           <el-tab-pane label="结果摘要">
@@ -391,5 +650,42 @@ onMounted(async () => {
   font-size: 12px;
   max-height: 240px;
   overflow: auto;
+}
+
+.fa-panel {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.fa-panel-title {
+  font-weight: 600;
+  margin-right: 8px;
+}
+
+.fa-missing-steps {
+  margin: 4px 0 0 18px;
+  font-size: 13px;
+}
+
+.fa-diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.fa-diff-table th,
+.fa-diff-table td {
+  border: 1px solid var(--el-border-color-lighter);
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.fa-diff-table th {
+  background: var(--el-fill-color-light);
+  font-weight: 600;
 }
 </style>

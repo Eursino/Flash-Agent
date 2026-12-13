@@ -1,0 +1,27 @@
+# D1 改动规模 + 契约快照零 diff（2026-12-13T11:35:59Z）
+
+## 实现提交 a652594 相对基线 dab6bca 的 numstat
+5	5	src/mocks/handlers/admin.ts
+1	1	src/mocks/handlers/auth.ts
+2	2	src/mocks/handlers/config.ts
+1	1	src/mocks/handlers/confirmations.ts
+1	1	src/mocks/handlers/device.ts
+5	3	src/mocks/handlers/ops.ts
+29	28	src/mocks/handlers/resources.ts
+4	3	src/mocks/testContract.ts
+5	5	tests/runtimeTags.test.ts
+2	2	tests/tokenUnitsGolden.test.ts
+36	1	tests/v14Fa0305Fe.test.ts
+
+## 提交内文件数/行数汇总
+ 11 files changed, 91 insertions(+), 52 deletions(-)
+
+## 契约/生成类型路径 diff（应为空 = 零 diff）
+(以上为空即零 diff)
+
+## 受管契约副本 MD5
+724f75dd4151b79c39a462e064b8e5e0  tests/contract-snapshot/openapi.json
+724f75dd4151b79c39a462e064b8e5e0  docs/contracts/openapi.json
+
+## 工作区状态
+?? docs/evidence/v14_fa0305_fe_fix_d1/

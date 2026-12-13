@@ -1,0 +1,47 @@
+{
+  "cases": {
+    "direct_default": {
+      "conversation_after": true,
+      "conversation_before": true,
+      "erp_calls_equal": true,
+      "request_diffs": [],
+      "requests_after": 1,
+      "requests_before": 1,
+      "result_diffs_excluding_conversation_and_timing": [],
+      "rpc_methods_equal": true
+    },
+    "direct_zero_budget": {
+      "conversation_after": true,
+      "conversation_before": true,
+      "erp_calls_equal": true,
+      "request_diffs": [],
+      "requests_after": 1,
+      "requests_before": 1,
+      "result_diffs_excluding_conversation_and_timing": [],
+      "rpc_methods_equal": true
+    },
+    "wecom_complex": {
+      "conversation_after": true,
+      "conversation_before": false,
+      "erp_calls_equal": true,
+      "request_diffs": [],
+      "requests_after": 3,
+      "requests_before": 3,
+      "result_diffs_excluding_conversation_and_timing": [],
+      "rpc_methods_equal": true
+    },
+    "wecom_fast_tool": {
+      "conversation_after": true,
+      "conversation_before": false,
+      "erp_calls_equal": true,
+      "request_diffs": [],
+      "requests_after": 2,
+      "requests_before": 2,
+      "result_diffs_excluding_conversation_and_timing": [],
+      "rpc_methods_equal": true
+    }
+  },
+  "passed": true,
+  "request_diff_count": 0,
+  "result_diff_count": 0
+}

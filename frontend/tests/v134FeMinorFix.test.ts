@@ -63,7 +63,7 @@ const server = setupServer(
 )
 
 const ROOT = resolve(process.cwd())
-const TARGET_MD5 = '9dd557e32ef5cece35080c45bb331577' // v1.3.5/conversation-approval @da61ce5（t_8f643fc8 同步，原 42d6b6df）
+const TARGET_MD5 = '724f75dd4151b79c39a462e064b8e5e0' // v1.4/fa03-equiv-l4 execution_profile（FE 卡消费）
 const CHAN_WECOM = { id: 'chan-wecom', name: '企微财务通道' }
 const ADMIN_PERMS: Permission[] = [
   'audit:read', 'channels:read', 'channels:write', 'runtimes:read', 'tests:read', 'tests:write',

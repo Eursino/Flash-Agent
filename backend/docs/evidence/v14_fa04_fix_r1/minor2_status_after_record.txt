@@ -1,0 +1,15 @@
+ M docs/evidence/v14_fa01_baseline/README.md
+ D docs/evidence/v14_fa01_baseline/stream_eof_completed.json
+ D docs/evidence/v14_fa01_baseline/stream_length_completed.json
+ D docs/evidence/v14_fa01_baseline/zero_budget_swallowed.json
+ M docs/evidence/v14_fa02_builder/README.md
+ M tests/baseline_v14/README.md
+?? docs/evidence/v14_fa01_baseline/stream_eof_incomplete.json
+?? docs/evidence/v14_fa01_baseline/stream_length_incomplete.json
+?? docs/evidence/v14_fa01_baseline/zero_budget_honored.json
+?? docs/evidence/v14_fa04_fix_r1/minor2_record.log
+?? docs/evidence/v14_fa04_fix_r1/minor2_record.xml
+?? docs/evidence/v14_fa04_fix_r1/minor2_record_exit.txt
+?? docs/evidence/v14_fa04_fix_r1/minor2_snapshot_hashes_after.txt
+?? docs/evidence/v14_fa04_fix_r1/minor2_snapshot_hashes_before.txt
+?? docs/evidence/v14_fa04_fix_r1/minor2_status_after_record.txt

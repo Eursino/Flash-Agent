@@ -41,7 +41,8 @@ docker info | grep -E "Storage Driver|Cgroup"
 ## 3. PostgreSQL 16 + pgvector（v1.1 唯一数据库，必读）
 
 v1.1 起 PostgreSQL 是**唯一**数据库形态（SQLite 运行时已退役）。compose 拓扑自带
-`postgres` 服务（`pgvector/pgvector:pg16`，数据在命名卷 `postgres-data`），下表同时适用于
+`postgres` 服务（默认 `dockerproxy.net/pgvector/pgvector:pg16`，可用 `FA_PG_IMAGE` 覆盖，
+数据在命名卷 `postgres-data`），下表同时适用于
 「用 compose 自带 PG」与「接外部 PG」两种部署。
 
 | 项 | 要求 | 说明 |
@@ -80,7 +81,8 @@ python scripts/migrate_and_bootstrap.py \
 > **客户端大版本必须 ≥ 服务端**：`pg_dump` 高版本导出的归档低版本 `pg_restore` 读不了。
 > console 镜像默认按 `PG_MAJOR=16` 构建；服务端升到 17 时用
 > `docker build --build-arg PG_MAJOR=17 -f deploy/Dockerfile.console ...` 同步。
-> 客户端来自 PGDG apt 源（`apt.postgresql.org`），与 `pgvector/pgvector:pg16` 里的
+> 客户端来自 PGDG apt 源（默认国内腾讯云镜像 `mirrors.cloud.tencent.com/postgresql/repos/apt`，
+> 可用 `PGDG_MIRROR` / `PGDG_KEY_URL` 覆盖），与 `dockerproxy.net/pgvector/pgvector:pg16` 里的
 > `vector` 扩展同为受控来源（见 10 章 §F9）。
 
 > 存量 v1.0 SQLite 库**不在这里启动**：用 `scripts/migrate_sqlite_to_pg.py` 离线导入，
@@ -137,19 +139,44 @@ docker compose version
 
 ## 5. 镜像获取：Docker Hub 不可达时的实测约束
 
-### 5.1 实测现象
+### 5.1 国内加速默认值与覆盖入口
 
-本环境 **Docker Hub 不可达**，`docker pull` 会挂住而不是立刻报错：
+本环境 **Docker Hub 直连不可达**，`docker pull` 会挂住而不是立刻报错。v1.4.0 起
+`deploy/Dockerfile.*` 与 `deploy/docker-compose.yml` 已把基础镜像、Debian apt、PGDG
+key/仓库、pip 索引和 PG 服务镜像全部改为**国内加速默认值**，并保留 ARG / 环境变量覆盖能力。
 
-```bash
-$ timeout 60 docker pull alpine:3.20
-3.20: Pulling from library/alpine
-25f1d6b1951a: Pulling fs layer
-# ... 60s 后超时退出（EXIT=124），没有任何 layer 下载完成
+2026-12-13 本机只读实测（未启动项目容器、未执行完整镜像构建）：
+
+| 源 | ARG / compose 环境变量 | 国内默认值 | 国际源回退值 | 实测 |
+|---|---|---|---|---|
+| 基础镜像（三个 Dockerfile） | `BASE_IMAGE` / `FA_BASE_IMAGE` | `dockerproxy.net/library/python:3.13-slim` | `python:3.13-slim` | manifest / amd64 manifest / config blob 均 HTTP 200 |
+| Debian apt | `APT_MIRROR` / `FA_APT_MIRROR` | `https://mirrors.aliyun.com` | `https://deb.debian.org` | `debian` 与 `debian-security` Release 均 HTTP 200 |
+| PGDG key | `PGDG_KEY_URL` / `FA_PGDG_KEY_URL` | `https://mirrors.cloud.tencent.com/postgresql/repos/apt/ACCC4CF8.asc` | `https://www.postgresql.org/media/keys/ACCC4CF8.asc` | HTTP 200，4812 bytes |
+| PGDG apt 仓库 | `PGDG_MIRROR` / `FA_PGDG_MIRROR` | `https://mirrors.cloud.tencent.com/postgresql/repos/apt` | `https://apt.postgresql.org/pub/repos/apt` | InRelease / Packages.gz 均 HTTP 200 |
+| pip 索引 | `PIP_INDEX` / `FA_PIP_INDEX` | `https://mirrors.aliyun.com/pypi/simple` | `https://pypi.org/simple` | HTTP 200 |
+| pip trusted-host | `PIP_TRUSTED_HOST` / `FA_PIP_TRUSTED_HOST` | `mirrors.aliyun.com` | 自建 HTTP 索引对应主机（HTTPS 国际源可保持默认） | 三场景 stub pip 干跑 exit 0 |
+| compose PG 镜像 | `FA_PG_IMAGE` | `dockerproxy.net/pgvector/pgvector:pg16` | `pgvector/pgvector:pg16` | manifest / amd64 manifest / config blob 均 HTTP 200 |
+
+> `PG_MAJOR`（compose 环境变量 `FA_PG_MAJOR`）保留，默认 16。升级 PG 大版本时需同步修改
+> Console 客户端版本与 compose PG 镜像 tag。pip 的 `--trusted-host` 由
+> `PIP_TRUSTED_HOST` / `FA_PIP_TRUSTED_HOST` 参数化，默认 `mirrors.aliyun.com`；
+> 自建 HTTP PyPI 时覆盖为对应主机，HTTPS 国际源保持默认不影响行为。
+
+镜像站选择以实测为准：TUNA 的 PGDG 路径当日返回 HTTP 404，DaoCloud 的 manifest 可达但
+config blob 跳转后返回 HTTP 403，因此分别改用腾讯云 PGDG 与 `dockerproxy.net`。完整实测记录、
+ARG 覆盖表和语法核对见 `docs/evidence/v14_build_mirrors/`。
+
+**B 类互补：daemon.json registry-mirrors。** 运维也可在 `/etc/docker/daemon.json` 配置：
+
+```json
+{
+  "registry-mirrors": ["https://dockerproxy.net"]
+}
 ```
 
-PyPI 与 npm 可达（`pip install`、`npm ping` 正常），**只有镜像仓库不可达**。
-这意味着：`deploy/Dockerfile.*` 里的 `FROM python:3.13-slim` 在本环境**无法直接构建**。
+修改后执行 `sudo systemctl restart docker`。该配置只影响 Docker Hub 镜像名（例如回退为
+`python:3.13-slim` / `pgvector/pgvector:pg16` 时），**不能替代** Dockerfile 内 apt、PGDG、pip
+的国内默认值；三类依赖在 `RUN` 内发起请求，仍须由本卡的 ARG 参数化覆盖。
 
 ### 5.2 方案 1（推荐用于正式测试服务器）：内部 registry / 镜像中转
 
@@ -251,10 +278,11 @@ diff -u /tmp/req.image requirements.txt && echo "依赖未变，可用增量构�
 ```
 
 > **v1.1 起 console 镜像还多一层系统依赖**：`deploy/Dockerfile.console` 会从 PGDG
-> （`apt.postgresql.org`）安装 `postgresql-client-16`（`--build-arg PG_MAJOR`，默认 16），
-> 在线备份进程内要调用 `pg_dump`/`pg_restore`。增量构建**只覆盖源码、不装系统包**，
-> 所以离线环境必须先在能联网的构建机上完整构建一次（或把客户端装进基座镜像再
-> `docker save`/`load` 搬运），否则备份会报「无法执行 pg_dump」：
+> （默认国内腾讯云镜像 `mirrors.cloud.tencent.com/postgresql/repos/apt`，可用
+> `PGDG_MIRROR` / `PGDG_KEY_URL` 覆盖）安装 `postgresql-client-16`
+> （`--build-arg PG_MAJOR`，默认 16），在线备份进程内要调用 `pg_dump`/`pg_restore`。
+> 增量构建**只覆盖源码、不装系统包**，所以离线环境必须先在能联网的构建机上完整构建一次
+> （或把客户端装进基座镜像再 `docker save`/`load` 搬运），否则备份会报「无法执行 pg_dump」：
 
 ```bash
 # 有网构建机：完整构建（含 PGDG 客户端）

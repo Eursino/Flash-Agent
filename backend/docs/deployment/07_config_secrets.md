@@ -1,7 +1,7 @@
 # 07 · 配置、密钥与资源清单
 
 本章覆盖四件事：**模型 Provider**、**MCP Server**、**企微 Channel**、**密钥（SecretRef）注入**，
-最后给一份完整的 `.env.example`。
+最后给一份 `.env.example` 节选（完整项见 `deploy/.env.example`）。
 
 > 测试环境原则：**只允许 Mock LLM / Mock MCP**，不要接真实外部模型与真实企微。
 > 真实接入所需的能力缺口在本章 §6 明确标注。
@@ -666,9 +666,11 @@ docker run -d ... -e FA_PROVIDER_API_KEY="$FA_PROVIDER_API_KEY" flash-agent-runt
 
 ---
 
-## 7. 完整 `.env.example`
+## 7. `.env.example` 节选
 
 两份文件分工明确：**compose 变量**（`deploy/.env`）控制容器编排；**应用变量**（`.env`）控制进程行为。
+以下 §7.1 为 compose 层模板的**节选**（包含构建源覆盖入口，但未列出全部配置项，例如
+`FA_ALLOWED_ORIGINS`）；完整可用项以仓库 `deploy/.env.example` 为准。
 生产建议把所有真实取值放在外部 `--env-file` 里，仓库只留空模板。
 PG 口令同样只经外部 env/secret 注入：文档、工单、证据里只允许 `<password>` / `***` 占位符，
 `secret/pg.env` 之类的真实凭据**不得**抄进任何文档。
@@ -681,10 +683,26 @@ PG 口令同样只经外部 env/secret 注入：文档、工单、证据里只�
 FA_PG_USER=flashagent
 FA_PG_DB=flashagent
 FA_PG_PASSWORD=                       # 只放外部 env/secret；不要提交真实口令
-# 数据库镜像（默认 pgvector/pgvector:pg16；版本须与 Console 预检/客户端大版本一致）
-# FA_PG_IMAGE=pgvector/pgvector:pg16
+# 数据库镜像（默认 dockerproxy.net/pgvector/pgvector:pg16；版本须与 Console 预检/客户端大版本一致）
+# FA_PG_IMAGE=dockerproxy.net/pgvector/pgvector:pg16
 # 开发拓扑走 compose 内网明文时置 1（启动期打印 WARNING）；生产禁止，且 DSN 必带 sslmode=require
 # FA_ALLOW_INSECURE_PG=1
+
+# ---- 构建源覆盖（留空即使用 compose/Dockerfile 国内默认；国际回退/自建 HTTP 源按需取消注释）----
+# Python 基础镜像默认 dockerproxy.net/library/python:3.13-slim
+# FA_BASE_IMAGE=
+# pip 索引默认 https://mirrors.aliyun.com/pypi/simple
+# FA_PIP_INDEX=
+# pip trusted-host 默认 mirrors.aliyun.com；自建 HTTP PyPI 时设为对应主机
+# FA_PIP_TRUSTED_HOST=
+# Debian apt 默认 https://mirrors.aliyun.com
+# FA_APT_MIRROR=
+# PGDG 仓库默认 https://mirrors.cloud.tencent.com/postgresql/repos/apt
+# FA_PGDG_MIRROR=
+# PGDG key 默认 https://mirrors.cloud.tencent.com/postgresql/repos/apt/ACCC4CF8.asc
+# FA_PGDG_KEY_URL=
+# PG 客户端大版本默认 16；升级时需同步 PG 服务镜像 tag
+# FA_PG_MAJOR=
 
 # ---- 必填（缺失时 compose 直接报错）----
 FA_RUNTIME_INTERNAL_TOKEN=            # openssl rand -hex 32

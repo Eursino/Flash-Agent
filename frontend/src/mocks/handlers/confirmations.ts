@@ -18,7 +18,7 @@ export const confirmationHandlers = [
   http.post(`${API}/confirmations`, guarded(null, async (ctx, { request }) => {
     const body = (await request.json()) as Partial<ConfirmationCreate>
     if (!body || typeof body !== 'object' || !body.action || !body.target_type || !body.target_id) {
-      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败：action/target_type/target_id 必填')
+      return fail(400, 'VALIDATION_ERROR', '请求参数校验失败：action/target_type/target_id 必填')
     }
     const { row, token } = await issueConfirmation(ctx.user, ctx.requestId, {
       action: body.action,

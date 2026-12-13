@@ -343,11 +343,14 @@ docker logs fa-runtime-1 2>&1 | grep -i -E "reconnect|control|enroll" | tail -30
 
 **实测**：Docker Hub 不可达时 `docker pull alpine:3.20` 会一直"Pulling fs layer"直到超时。
 
-**解决**：走 `01_prerequisites.md` §4 的内部 registry / `docker save|load` / 增量构建。
+**解决**：优先使用 v1.4.0 起的国内加速默认值；仍不可达时走 `01_prerequisites.md` §5 的内部 registry / `docker save|load` / 增量构建。
 
-### 5.2 构建失败 `FROM python:3.13-slim` 拉不到
+### 5.2 构建失败：基础镜像或依赖源拉不到
 
-同 5.1。若机器上已有 `flash-agent-*` 同系列镜像，可用增量构建（只覆盖源码）。
+先核对 `BASE_IMAGE` / `FA_BASE_IMAGE`、`APT_MIRROR` / `FA_APT_MIRROR`、`PGDG_MIRROR` /
+`PGDG_KEY_URL`、`PIP_INDEX` / `FA_PIP_INDEX`、`PIP_TRUSTED_HOST` / `FA_PIP_TRUSTED_HOST`
+是否被环境变量覆盖为不可达地址（覆盖表见 `01_prerequisites.md` §5）。
+若机器上已有 `flash-agent-*` 同系列镜像，可用增量构建（只覆盖源码）。
 **注意**：`requirements.txt` 变了就不能用增量构建（镜像里没装新依赖）。
 
 ### 5.3 容器启动即退出（非 root 权限）

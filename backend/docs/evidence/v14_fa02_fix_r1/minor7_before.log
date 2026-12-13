@@ -1,0 +1,5 @@
+# FA-02 R1 MINOR-7 before probe @ 66a1f02
+# command: pytest tests/test_fa02_fix_r1.py::test_fa02_evidence_hygiene_assets_and_scanner
+E       AssertionError: assert False
+E        +  where False = PosixPath('scripts/probes/fa02_equivalence_probe.py').is_file()
+1 failed in 0.48s

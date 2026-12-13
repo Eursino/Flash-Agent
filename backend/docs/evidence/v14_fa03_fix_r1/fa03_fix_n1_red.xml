@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="1.540" timestamp="2026-12-13T05:53:17.438015+00:00" hostname="3c3f9104f4be"><testcase classname="tests.test_fa03_runtime" name="test_legacy_result_shape_omits_execution_profile_fields" time="0.424"><failure message="AssertionError: assert 'visible_tools' not in {'status': 'succeeded', 'passed': True, 'errors': [], 'model_calls': 1, ...}">clean_harness = Harness(provider=&lt;tests.baseline_v14.http_doubles.InProcessServer object at 0x7fcd551caba0&gt;, erp=&lt;tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7fcd53dde350&gt;, erp_app=&lt;fastapi.applications.FastAPI object at 0x7fcd53e482d0&gt;)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-169/test_legacy_result_shape_omits0')
+
+    @pytest.mark.asyncio
+    async def test_legacy_result_shape_omits_execution_profile_fields(
+        clean_harness, tmp_path
+    ) -&gt; None:
+        result = await _executor(clean_harness, tmp_path, mode="direct").run(
+            {
+                "level": "agent_e2e",
+                "mode": "direct",
+                "prompt": "legacy shape",
+                "tools": [],
+                "timeout_seconds": 20,
+                "test_session_id": "test:fa03:legacy-shape",
+            }
+        )
+    
+        assert result["passed"] is True, result
+        for key in (
+            "execution_profile",
+            "visible_tools",
+            "effective_budget",
+            "differences",
+            "model_source",
+            "zero_tool_reason",
+            "display_note",
+        ):
+&gt;           assert key not in result
+E           AssertionError: assert 'visible_tools' not in {'status': 'succeeded', 'passed': True, 'errors': [], 'model_calls': 1, ...}
+
+tests/test_fa03_runtime.py:130: AssertionError</failure></testcase></testsuite></testsuites>

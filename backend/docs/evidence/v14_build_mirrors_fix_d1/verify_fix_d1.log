@@ -1,0 +1,22 @@
+PASS docs: §7.1 build-source block byte-identical (7/7 entries), excerpt labelled
+PASS docs: troubleshooting §5.2 includes PIP_TRUSTED_HOST / FA_PIP_TRUSTED_HOST
+PASS compose: byte-identical to 72958b9; YAML/anchors/7 FA_* overrides intact
+PASS Dockerfile.console: empty-safe fallback; all non-pip instructions unchanged
+PASS Dockerfile.runtime: empty-safe fallback; all non-pip instructions unchanged
+PASS Dockerfile.node: empty-safe fallback; all non-pip instructions unchanged
+PASS six-source parameterization: defaults and override consumers intact
+PASS dryrun Dockerfile.console domestic: exit=0 -i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.console international: exit=0 -i https://pypi.org/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.console self_hosted_http: exit=0 -i http://pypi.internal.example/simple --trusted-host pypi.internal.example
+PASS dryrun Dockerfile.console explicit_empty_build_arg: exit=0 -i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.runtime domestic: exit=0 -i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.runtime international: exit=0 -i https://pypi.org/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.runtime self_hosted_http: exit=0 -i http://pypi.internal.example/simple --trusted-host pypi.internal.example
+PASS dryrun Dockerfile.runtime explicit_empty_build_arg: exit=0 -i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.node domestic: exit=0 -i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.node international: exit=0 -i https://pypi.org/simple --trusted-host mirrors.aliyun.com
+PASS dryrun Dockerfile.node self_hosted_http: exit=0 -i http://pypi.internal.example/simple --trusted-host pypi.internal.example
+PASS dryrun Dockerfile.node explicit_empty_build_arg: exit=0 -i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com
+DRY_RUNS: 12/12 exit 0 (shell=/usr/bin/dash)
+PASS scope: 12 tracked changed paths confined to D1 surface
+RESULT: PASS

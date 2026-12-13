@@ -1,0 +1,47 @@
+{
+  "result": {
+    "status": "failed",
+    "passed": false,
+    "errors": [
+      "tool_budget_exhausted"
+    ],
+    "model_calls": 5,
+    "tool_rounds": 4,
+    "recovery_calls": 0,
+    "ttft_ms": 4,
+    "ttfv_ms": null,
+    "total_ms": 74,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "finish_reason": "tool_budget_exhausted",
+    "state": "incomplete",
+    "stop_reason": "tool_budget_exhausted",
+    "model_finish_reason": "tool_calls",
+    "engine": "flash",
+    "dry_run": false,
+    "compare_forced_dry_run": false,
+    "tools_used": [
+      "company_query_list",
+      "purchase_contract_list",
+      "purchase_contract_list",
+      "purchase_contract_list"
+    ],
+    "summary": "",
+    "test_session_id": "fa05",
+    "provider_auth": {
+      "source": "none",
+      "api_key_ref": "",
+      "resolved": false,
+      "configured": false
+    },
+    "technical_passed": false,
+    "task_status": "success",
+    "task_reason": "clarified_empty_result",
+    "evaluation_basis": "assertion",
+    "missing_steps": [],
+    "level": "l4",
+    "elapsed_ms": 76
+  },
+  "contract_no": "PO-<DYNAMIC>",
+  "erp_calls": []
+}

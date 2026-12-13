@@ -1,0 +1,6 @@
+# FA-02 R1 MINOR-1 before probe @ 66a1f02
+# command: pytest tests/test_fa02_fix_r1.py -k trimmed_messages
+FF
+E       assert -1 == 0
+E       assert 34 == 36
+2 failed, 4 deselected in 0.45s

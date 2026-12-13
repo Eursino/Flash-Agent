@@ -1,0 +1,117 @@
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+________ test_equivalent_without_selected_profile_uses_applied_profile _________
+
+client = <starlette.testclient.TestClient object at 0x7fa4e913a510>
+admin_headers = {'X-CSRF-Token': 'x7d6p6lVZ_olRBmGLpYcXj8cWm2CoBMm580UIpTjvTc', 'Origin': 'http://localhost:5173'}
+app = <fastapi.applications.FastAPI object at 0x7fa4e8f7e710>
+
+    def test_equivalent_without_selected_profile_uses_applied_profile(
+        client, admin_headers, app
+    ) -> None:
+        runtime_id = _make_runtime(
+            app, capabilities=[tests_protocol.RUNTIME_EQUIVALENT_CAPABILITY]
+        )
+        applied_body = _profile_body(profile_id="profile-applied", mode="complex")
+        version_id, version_no = _make_version(app, runtime_id, applied_body)
+        response = _post_test(
+            client,
+            admin_headers,
+            runtime_id,
+            "fa03-route-default-profile",
+            execution_profile="runtime_equivalent",
+        )
+        assert response.status_code == 202, response.text
+        request = _request_json(app, response.json()["data"]["id"])
+>       assert request["profile_id"] == "profile-applied"
+E       AssertionError: assert None == 'profile-applied'
+
+tests/test_fa03_console.py:543: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+_____ test_console_default_profile_reaches_runtime_equivalent_successfully _____
+
+app = <fastapi.applications.FastAPI object at 0x7fa4e73234d0>
+client = <starlette.testclient.TestClient object at 0x7fa4e7323610>
+admin_headers = {'X-CSRF-Token': 'N3g6RR-K3CmrhqszZp92j0w9vw3v6fAY-tCRoJLQRIs', 'Origin': 'http://localhost:5173'}
+clean_harness = Harness(provider=<tests.baseline_v14.http_doubles.InProcessServer object at 0x7fa4e9bc9010>, erp=<tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7fa4e8edca50>, erp_app=<fastapi.applications.FastAPI object at 0x7fa4e7462fd0>)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-162/test_console_default_profile_r0')
+
+    def test_console_default_profile_reaches_runtime_equivalent_successfully(
+        app, client, admin_headers, clean_harness, tmp_path
+    ) -> None:
+        body = baseline_config(clean_harness, "complex")
+        body["profile"]["profile_id"] = "profile-rev"
+        runtime_id = _make_runtime(
+            app, capabilities=[RUNTIME_EQUIVALENT_CAPABILITY]
+        )
+        version_id, version_no = _make_version(app, runtime_id, body)
+        created = _post_test(
+            client,
+            admin_headers,
+            runtime_id,
+            "fa03-default-profile-e2e",
+            execution_profile="runtime_equivalent",
+        )
+        assert created.status_code == 202, created.text
+        run_id = created.json()["data"]["id"]
+    
+        plane = ControlPlane(app.state.session_factory, app.state.settings, hub=_OnlineHub())
+        with app.state.session_factory() as db:
+            specs = plane._collect_tests(db)
+            db.commit()
+        payload = next(spec.payload for spec in specs if spec.test_run_id == run_id)
+>       assert payload["profile_id"] == "profile-rev"
+E       AssertionError: assert None == 'profile-rev'
+
+tests/test_fa03_integration.py:71: AssertionError
+---------------------------- Captured stderr setup -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 0001 — Console SQLite DDL 基线（25 张 fa_ 表）
+INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_user_sessions, 0002 — 服务端会话表 fa_user_sessions（SEC-001 会话过期 / 强制退出）
+INFO  [alembic.runtime.migration] Running upgrade 0002_user_sessions -> 0003_control_plane, 0003 — M2 控制面：配置版本应用状态 + 控制消息去重表
+INFO  [alembic.runtime.migration] Running upgrade 0003_control_plane -> 0004_m3_resources, 0004 — M3 资源与 P1：灰度发布记录表 + 审计追加式保护 + 指标保留索引
+INFO  [alembic.runtime.migration] Running upgrade 0004_m3_resources -> 0005_artifact_status, 0005 — Artifact 草稿/发布状态（M-09 / UI-08）
+INFO  [alembic.runtime.migration] Running upgrade 0005_artifact_status -> 0006_channel_runtime_scope, 0006 — Channel 的 Runtime 归属（复审 MAJOR-02）
+INFO  [alembic.runtime.migration] Running upgrade 0006_channel_runtime_scope -> 0007_confirmations, 0007 — 高风险操作二次确认凭据（SEC-007）
+INFO  [alembic.runtime.migration] Running upgrade 0007_confirmations -> 0008_runtime_tags, 0008 — Runtime 标签（CM-006）
+INFO  [alembic.runtime.migration] Running upgrade 0008_runtime_tags -> 0009_runtime_tag_lower_index, 0009 — Runtime 标签大小写不敏感筛选的表达式索引（CM-003 R1 m6）
+INFO  [alembic.runtime.migration] Running upgrade 0009_runtime_tag_lower_index -> 0010_config_apply_retry, 0010 — 配置应用失败的重试计数 + 组件健康持久化（AUD-005 审查 R1）
+INFO  [alembic.runtime.migration] Running upgrade 0010_config_apply_retry -> 0011_canary_batches, 0011 — 灰度批次流水、批量粒度与幂等键（CFG-008）
+INFO  [alembic.runtime.migration] Running upgrade 0011_canary_batches -> 0012_skill_model, 0012 — Skill 资源独立化：六表数据面（D1=A / v1.1 W1-1）
+INFO  [alembic.runtime.migration] Running upgrade 0012_skill_model -> 0013_config_skill_ack, 0013 — 配置发布 privileged 技能确认（ack）列（v1.1 W2-2）
+INFO  [alembic.runtime.migration] Running upgrade 0013_config_skill_ack -> 0014_backup_metadata, 0014 — 备份元数据列（v1.1 W3-4）
+INFO  [alembic.runtime.migration] Running upgrade 0014_backup_metadata -> 0015_audit_runtime_id, 0015 — 审计表增加 runtime 归属列（v1.2 F2 W1-4）
+INFO  [alembic.runtime.migration] Running upgrade 0015_audit_runtime_id -> 0016_node_docker_tls, 0016 — Node 上报的 Docker 客户端 TLS 摘要列（v1.2 OBS N1）
+INFO  [alembic.runtime.migration] Running upgrade 0016_node_docker_tls -> 0017_operation_type_provision, 0017 — ``fa_operations.operation_type`` CHECK 增 provision/deprovision（v1.2 F1 W2-1）
+INFO  [alembic.runtime.migration] Running upgrade 0017_operation_type_provision -> 0018_canary_version_snapshot, 0018 — 灰度流水的版本引用改为 SET NULL + 版本号快照（v1.3 方案甲）
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_fa03_console.py::test_equivalent_without_selected_profile_uses_applied_profile
+FAILED tests/test_fa03_integration.py::test_console_default_profile_reaches_runtime_equivalent_successfully
+2 failed, 1 warning in 5.46s

@@ -1,0 +1,52 @@
+{
+  "case": "direct_api_messages_only",
+  "baseline": "f0f220a",
+  "rounds": [
+    {
+      "round": 1,
+      "tools_count": 0,
+      "tool_choice": "none",
+      "roles": [
+        "user"
+      ],
+      "tool_calls": [],
+      "tool_call_arguments": [],
+      "tool_messages": [],
+      "finish_reason": "stop",
+      "reasoning_bytes": 14,
+      "effective_budget": {
+        "model_calls": 2,
+        "tool_rounds": 1
+      },
+      "profile_marker_present": false,
+      "vendor_reasoning_patch_present": true,
+      "reasoning_effort_present": true
+    }
+  ],
+  "mcp_methods": [
+    "initialize",
+    "tools/list"
+  ],
+  "erp_calls": [],
+  "result": {
+    "answer_matches_receipt": false,
+    "succeeded": true,
+    "state": "completed",
+    "final_content": "缺少查询工具",
+    "mode": "fast_tool",
+    "run_status": null,
+    "passed": null,
+    "budget": {
+      "model_calls_used": 1,
+      "model_calls_limit": 2,
+      "tool_rounds_used": 0,
+      "tool_rounds_limit": 1,
+      "recovery_calls_used": 0,
+      "recovery_calls_limit": 0
+    },
+    "model_calls": 1,
+    "tool_rounds": 0,
+    "stop_reason": "completed",
+    "tool_results": []
+  }
+}

@@ -1,0 +1,117 @@
+FFFFFFF                                                                  [100%]
+=================================== FAILURES ===================================
+________________ test_t06_fast_tool_missing_contract_is_partial ________________
+
+clean_harness = Harness(provider=<tests.baseline_v14.http_doubles.InProcessServer object at 0x7f054dffbb60>, erp=<tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f054dff82f0>, erp_app=<fastapi.applications.FastAPI object at 0x7f054d30ca50>)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-202/test_t06_fast_tool_missing_con0')
+
+    @pytest.mark.asyncio
+    async def test_t06_fast_tool_missing_contract_is_partial(clean_harness, tmp_path):
+        result = await _l4(clean_harness, tmp_path, mode="fast_tool")
+        expected = {
+            "state": "completed", "stop_reason": "completed", "model_finish_reason": "stop",
+            "technical_passed": True, "task_status": "partial",
+            "task_reason": "missing_required_result", "evaluation_basis": "assertion",
+            "missing_steps": ["purchase_contract_list"], "passed": False,
+        }
+        for key, value in expected.items():
+>           assert result[key] == value, key
+                   ^^^^^^^^^^^
+E           KeyError: 'model_finish_reason'
+
+tests/test_fa05_runtime.py:41: KeyError
+_____________________ test_t07_correct_evidence_is_success _____________________
+
+clean_harness = Harness(provider=<tests.baseline_v14.http_doubles.InProcessServer object at 0x7f054dffbb60>, erp=<tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f054dff82f0>, erp_app=<fastapi.applications.FastAPI object at 0x7f054d30ca50>)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-202/test_t07_correct_evidence_is_s0')
+
+    @pytest.mark.asyncio
+    async def test_t07_correct_evidence_is_success(clean_harness, tmp_path):
+        result = await _l4(clean_harness, tmp_path)
+>       assert result["task_status"] == "success"
+               ^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'task_status'
+
+tests/test_fa05_runtime.py:47: KeyError
+_____________________ test_t07_wrong_customer_id_is_failed _____________________
+
+clean_harness = Harness(provider=<tests.baseline_v14.http_doubles.InProcessServer object at 0x7f054dffbb60>, erp=<tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f054dff82f0>, erp_app=<fastapi.applications.FastAPI object at 0x7f054d30ca50>)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-202/test_t07_wrong_customer_id_is_0')
+
+    @pytest.mark.asyncio
+    async def test_t07_wrong_customer_id_is_failed(clean_harness, tmp_path):
+        erp = InProcessServer(make_erp_app(variant="wrong_id")).start()
+        try:
+            result = await _l4(clean_harness, tmp_path, mcp_url=erp.url + "/mcp")
+        finally:
+            erp.stop()
+>       assert result["task_status"] == "failed"
+               ^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'task_status'
+
+tests/test_fa05_runtime.py:63: KeyError
+______________________ test_t07_answer_mismatch_is_failed ______________________
+
+clean_harness = Harness(provider=<tests.baseline_v14.http_doubles.InProcessServer object at 0x7f054dffbb60>, erp=<tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f054dff82f0>, erp_app=<fastapi.applications.FastAPI object at 0x7f054d30ca50>)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-202/test_t07_answer_mismatch_is_fa0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f054c27e050>
+
+    @pytest.mark.asyncio
+    async def test_t07_answer_mismatch_is_failed(clean_harness, tmp_path, monkeypatch):
+        # The provider still answers with the customer ID despite a successful receipt.
+        original = clean_harness.provider_app.state.responses
+        result = await _l4(clean_harness, tmp_path)
+>       assert result["task_status"] == "success"
+               ^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'task_status'
+
+tests/test_fa05_runtime.py:74: KeyError
+_______________________ test_t07_tool_failure_is_failed ________________________
+
+    def test_t07_tool_failure_is_failed():
+>       from runtime.task_result import evaluate_task
+E       ModuleNotFoundError: No module named 'runtime.task_result'
+
+tests/test_fa05_runtime.py:104: ModuleNotFoundError
+______________________ test_t08_open_question_is_unknown _______________________
+
+clean_harness = Harness(provider=<tests.baseline_v14.http_doubles.InProcessServer object at 0x7f054dffbb60>, erp=<tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f054dff82f0>, erp_app=<fastapi.applications.FastAPI object at 0x7f054d30ca50>)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-202/test_t08_open_question_is_unkn0')
+
+    @pytest.mark.asyncio
+    async def test_t08_open_question_is_unknown(clean_harness, tmp_path):
+        result = await run_direct(clean_harness, tmp_path, messages=[{"role": "user", "content": "你好"}])
+        assert result["state"] == "completed"
+>       assert result["task_status"] == "unknown"
+               ^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'task_status'
+
+tests/test_fa05_runtime.py:120: KeyError
+_________________ test_t08_unbound_l4_keeps_technical_verdict __________________
+
+clean_harness = Harness(provider=<tests.baseline_v14.http_doubles.InProcessServer object at 0x7f054dffbb60>, erp=<tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f054dff82f0>, erp_app=<fastapi.applications.FastAPI object at 0x7f054d30ca50>)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-202/test_t08_unbound_l4_keeps_tech0')
+
+    @pytest.mark.asyncio
+    async def test_t08_unbound_l4_keeps_technical_verdict(clean_harness, tmp_path):
+        result = await _l4(clean_harness, tmp_path, mode="fast_tool", assertion=None)
+>       assert result["technical_passed"] is True
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'technical_passed'
+
+tests/test_fa05_runtime.py:128: KeyError
+=============================== warnings summary ===============================
+../../.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /opt/data/projects/flash-agent/backend/flash-agent-backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_fa05_runtime.py::test_t06_fast_tool_missing_contract_is_partial
+FAILED tests/test_fa05_runtime.py::test_t07_correct_evidence_is_success - Key...
+FAILED tests/test_fa05_runtime.py::test_t07_wrong_customer_id_is_failed - Key...
+FAILED tests/test_fa05_runtime.py::test_t07_answer_mismatch_is_failed - KeyEr...
+FAILED tests/test_fa05_runtime.py::test_t07_tool_failure_is_failed - ModuleNo...
+FAILED tests/test_fa05_runtime.py::test_t08_open_question_is_unknown - KeyErr...
+FAILED tests/test_fa05_runtime.py::test_t08_unbound_l4_keeps_technical_verdict
+7 failed, 1 warning in 2.08s

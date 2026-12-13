@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 from fastapi import APIRouter, Header, Query, Request, Response
 
@@ -18,9 +19,9 @@ from console.api.schemas import (
     TestCreate,
     TestOut,
 )
-from console.db.models import Operation, Runtime, TestRun
+from console.db.models import ConfigVersion, Operation, Runtime, TestRun
 from console.security.rbac import resolve_runtime_scope_chain
-from console.services import operation_service, test_service
+from console.services import config_service, operation_service, test_service
 from console.services.audit_service import NO_PRIOR_VALUE, record_audit
 from shared.protocols.roles import Permission
 
@@ -53,10 +54,81 @@ def create_test(
 ):
     principal.require(Permission.TESTS_WRITE)
     key = _idempotency(idempotency_key)
-    _runtime(db, runtime_id)
+    runtime = _runtime(db, runtime_id)
     principal.require_scoped(Permission.TESTS_WRITE, resolve_runtime_scope_chain(db, runtime_id))
+    existing = test_service.find_idempotent_run(
+        db, created_by=principal.user_id, idempotency_key=key
+    )
+    if existing is not None:
+        test_service.ensure_idempotent_replay(
+            existing,
+            execution_profile=payload.execution_profile,
+            profile_id=payload.profile_id,
+            synthetic_history=payload.synthetic_history,
+        )
+        response.status_code = 200
+        return ok(request, test_service.serialize(existing))
     defaults = test_service.level_defaults(payload.level)
     mode = payload.mode or defaults["mode"]
+    profile_snapshot: dict[str, Any] | None = None
+    effective_profile_id = payload.profile_id
+    if payload.execution_profile is not None:
+        if not test_service.supports_execution_profile(runtime):
+            raise ApiError(
+                409,
+                "RUNTIME_CAPABILITY_UNSUPPORTED",
+                "Runtime 不支持 test_execution_profile",
+            )
+        if payload.execution_profile == "explicit" and payload.profile_id is not None:
+            raise ApiError(
+                400,
+                "PROFILE_REQUIRES_RUNTIME_EQUIVALENT",
+                "explicit 执行口径不接受 profile_id",
+            )
+        if payload.execution_profile == "runtime_equivalent":
+            version = (
+                db.get(ConfigVersion, runtime.applied_version_id)
+                if runtime.applied_version_id else None
+            )
+            body = config_service.applied_body(db, runtime_id)
+            if version is None or version.status != "published" or body is None:
+                raise ApiError(
+                    409,
+                    "PROFILE_NOT_AVAILABLE_FOR_RUNTIME",
+                    "Runtime 没有已应用的已发布配置",
+                )
+            profile = body.get("profile")
+            if effective_profile_id is None and isinstance(profile, dict):
+                # “按运行时配置复现”的默认形态：未显式选择 Profile 时，
+                # 下发当前已发布 applied body 的 Profile，避免 Runtime 把
+                # profile_id=None 误判为快照不匹配。
+                effective_profile_id = profile.get("profile_id")
+            if payload.profile_id is not None and (
+                not isinstance(profile, dict)
+                or profile.get("profile_id") != payload.profile_id
+            ):
+                raise ApiError(
+                    409,
+                    "PROFILE_NOT_AVAILABLE_FOR_RUNTIME",
+                    "所选 Profile 不属于 Runtime 当前已应用配置",
+                )
+            profile_snapshot = {
+                "profile_version": version.version_no,
+                "profile_digest": (
+                    config_service.body_sha256(profile)
+                    if isinstance(profile, dict) else None
+                ),
+                "config_version_id": version.id,
+                "config_sha256": config_service.body_sha256(body),
+            }
+            if payload.mode is None:
+                runner = body.get("runner")
+                applied_mode = runner.get("mode") if isinstance(runner, dict) else None
+                mode = (
+                    applied_mode
+                    if applied_mode in ("direct", "fast_tool", "complex")
+                    else "fast_tool"
+                )
     run, replayed = test_service.create_test_run(
         db,
         runtime_id=runtime_id,
@@ -69,7 +141,10 @@ def create_test(
         idempotency_key=key,
         created_by=principal.user_id,
         tools=payload.tools,
-        profile_id=payload.profile_id,
+        profile_id=effective_profile_id,
+        execution_profile=payload.execution_profile,
+        synthetic_history=payload.synthetic_history,
+        profile_snapshot=profile_snapshot,
         # FR-013：Dry Run / 对比执行随测试 Job 落库并下发（契约字段）
         dry_run=payload.dry_run,
         compare_engines=payload.compare_engines,

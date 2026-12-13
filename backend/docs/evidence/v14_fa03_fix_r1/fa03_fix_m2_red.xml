@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="2.020" timestamp="2026-12-13T05:51:19.978183+00:00" hostname="3c3f9104f4be"><testcase classname="tests.test_fa03_runtime" name="test_runtime_equivalent_local_tool_catalog_matches_wecom" time="0.474"><failure message="AssertionError: assert ['company_que...ontract_list'] == ['company_que...ontract_list']&#10;  &#10;  At index 1 diff: 'purchase_contract_list' != 'local_exec'&#10;  Right contains one more item: 'purchase_contract_list'&#10;  Use -v to get more diff">clean_harness = Harness(provider=&lt;tests.baseline_v14.http_doubles.InProcessServer object at 0x7f9585c7eba0&gt;, erp=&lt;tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f95848ce490&gt;, erp_app=&lt;fastapi.applications.FastAPI object at 0x7f958491c410&gt;)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-166/test_runtime_equivalent_local_0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7f95849256e0&gt;
+
+    def test_runtime_equivalent_local_tool_catalog_matches_wecom(
+        clean_harness, tmp_path, monkeypatch
+    ) -&gt; None:
+        monkeypatch.setenv("FA_LOCAL_EXEC_ENABLED", "1")
+        body = baseline_config(clean_harness, "complex")
+        body["profile"]["profile_id"] = "profile-rev"
+        body["tools"]["local_exec"] = {"enabled": True}
+        body["tools"]["allowed"] = [
+            "company_query_list",
+            "purchase_contract_list",
+            "local_exec",
+        ]
+    
+        wecom_tools = asyncio.run(
+            _wecom_tool_names(
+                clean_harness, tmp_path / "wecom", body, approval_required=True
+            )
+        )
+        clean_harness.reset()
+        result = asyncio.run(
+            RuntimeTestExecutor(
+                _store_with_body(tmp_path / "equivalent", body),
+                mcp_url=clean_harness.erp.url + "/mcp",
+            ).run(_equivalent_request(body))
+        )
+    
+        assert "local_exec" in wecom_tools
+&gt;       assert result["visible_tools"] == wecom_tools
+E       AssertionError: assert ['company_que...ontract_list'] == ['company_que...ontract_list']
+E         
+E         At index 1 diff: 'purchase_contract_list' != 'local_exec'
+E         Right contains one more item: 'purchase_contract_list'
+E         Use -v to get more diff
+
+tests/test_fa03_runtime.py:163: AssertionError</failure></testcase><testcase classname="tests.test_fa03_runtime" name="test_runtime_equivalent_write_tool_gate_matches_wecom" time="0.425"><failure message="AssertionError: assert ['company_que...ontract_list'] == ['company_que...ontract_list']&#10;  &#10;  At index 1 diff: 'contract_create' != 'purchase_contract_list'&#10;  Left contains one more item: 'purchase_contract_list'&#10;  Use -v to get more diff">clean_harness = Harness(provider=&lt;tests.baseline_v14.http_doubles.InProcessServer object at 0x7f9585c7eba0&gt;, erp=&lt;tests.baseline_v14.h...astapi.applications.FastAPI object at 0x7f95848ce490&gt;, erp_app=&lt;fastapi.applications.FastAPI object at 0x7f958491c410&gt;)
+tmp_path = PosixPath('/opt/data/profiles/backend_dev/cache/scratch/pytest-of-hermes/pytest-166/test_runtime_equivalent_write_0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x7f9584a4ad70&gt;
+
+    def test_runtime_equivalent_write_tool_gate_matches_wecom(
+        clean_harness, tmp_path, monkeypatch
+    ) -&gt; None:
+        discovered = [
+            ToolSpec(
+                name="company_query_list",
+                description="lookup",
+                parameters={"type": "object", "properties": {}},
+                read_only=True,
+                risk_level="read_only",
+                read_only_evidence=True,
+            ),
+            ToolSpec(
+                name="purchase_contract_list",
+                description="lookup",
+                parameters={"type": "object", "properties": {}},
+                read_only=True,
+                risk_level="read_only",
+                read_only_evidence=True,
+            ),
+            ToolSpec(
+                name="contract_create",
+                description="write",
+                parameters={"type": "object", "properties": {}},
+                read_only=False,
+                risk_level="business_write",
+                read_only_evidence=False,
+            ),
+        ]
+    
+        class FakeMcpClient:
+            def __init__(self, url, *, timeout_seconds):
+                self.url = url
+    
+            async def list_tools(self):
+                return list(discovered)
+    
+            async def aclose(self):
+                return None
+    
+        monkeypatch.setattr(channel_tools, "McpHttpClient", FakeMcpClient)
+        body = baseline_config(clean_harness, "complex")
+        body["profile"]["profile_id"] = "profile-rev"
+        body["tools"]["allowed"] = [
+            "company_query_list",
+            "purchase_contract_list",
+            "contract_create",
+        ]
+    
+        approval_tools = asyncio.run(
+            _wecom_tool_names(
+                clean_harness, tmp_path / "wecom-approval", body, approval_required=True
+            )
+        )
+        clean_harness.reset()
+        no_approval_tools = asyncio.run(
+            _wecom_tool_names(
+                clean_harness, tmp_path / "wecom-no-approval", body, approval_required=False
+            )
+        )
+        clean_harness.reset()
+        request = _equivalent_request(body)
+        request["test_options"]["write_approval_required"] = False
+        result = asyncio.run(
+            RuntimeTestExecutor(
+                _store_with_body(tmp_path / "equivalent", body),
+                mcp_url=clean_harness.erp.url + "/mcp",
+            ).run(request)
+        )
+    
+        assert "contract_create" in approval_tools
+        assert "contract_create" not in no_approval_tools
+&gt;       assert result["visible_tools"] == no_approval_tools
+E       AssertionError: assert ['company_que...ontract_list'] == ['company_que...ontract_list']
+E         
+E         At index 1 diff: 'contract_create' != 'purchase_contract_list'
+E         Left contains one more item: 'purchase_contract_list'
+E         Use -v to get more diff
+
+tests/test_fa03_runtime.py:238: AssertionError</failure></testcase></testsuite></testsuites>

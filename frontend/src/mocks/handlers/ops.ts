@@ -18,8 +18,9 @@ import { ALLOWED_OPERATION_PARAMS, HIGH_RISK_OPERATIONS, OPERATION_TYPES } from 
 import { validateTestTimeout } from '@/utils/validation'
 import { API, auditSuccess, fail, guarded, ok, okPage, paginate } from '../helpers'
 import { confirmationAuditDetail, consumeConfirmation, enforceConfirmation, readConfirmationHeaders } from '../confirmationService'
-import { nextId, nowIso, operations, runtimes, seededRandom, tests } from '../db'
+import { configVersions, nextId, nowIso, operations, runtimes, seededRandom, tests } from '../db'
 import { advanceOperation, advanceTest, scheduleOperationPushes, scheduleTestPushes } from '../jobs'
+import { projectTestOut, validateExecutionProfile } from '../testContract'
 import { applyOperationSideEffects } from './config'
 
 const idempotencyStore = new Map<string, string>()
@@ -70,10 +71,10 @@ export const opsHandlers = [
       return fail(400, 'TARGET_IMAGE_REQUIRED', `${body.operation_type} 必须提供固定版本镜像（target_image）`)
     // 契约 OperationCreate 仅 operation_type + params；reason 经 params 携带（审计要求）
     const reason = (rawParams.reason as string | undefined) ?? ''
-    if (!reason.trim()) return fail(422, 'VALIDATION_ERROR', '操作必须填写原因（审计要求）')
+    if (!reason.trim()) return fail(400, 'VALIDATION_ERROR', '操作必须填写原因（审计要求）')
     if (rt.status === 'revoked') return fail(409, 'STATE', '已注销 Runtime 不可操作')
     const idem = request.headers.get('Idempotency-Key')
-    if (!idem) return fail(422, 'IDEMPOTENCY_KEY_REQUIRED', '写操作必须携带 Idempotency-Key 头')
+    if (!idem) return fail(400, 'IDEMPOTENCY_KEY_REQUIRED', '写操作必须携带 Idempotency-Key 头')
     // SEC-007 闸门（镜像 create_runtime_operation）：recreate 在参数校验之后、
     // 幂等回放/建 Operation 之前设闸；intent={"params": 规范化后参数}（白名单过滤后与提交同形）。
     // restart/start/stop/upgrade/rollback 不受影响。幂等回放同样先过闸，但回放不消费凭据。
@@ -134,21 +135,20 @@ export const opsHandlers = [
     if (!rt) return fail(404, 'NOT_FOUND', 'Runtime 不存在')
     const url = new URL(request.url)
     for (const t of tests) if (t.runtime_id === rt.id) advanceTest(t)
-    return okPage(
-      paginate(tests, url, {
-        filter: (t) => t.runtime_id === rt.id,
-        sortFields: { created_at: (t) => t.created_at },
-        defaultSort: 'created_at',
-      }),
-      requestId,
-    )
+    const page = paginate(tests, url, {
+      filter: (t) => t.runtime_id === rt.id,
+      sortFields: { created_at: (t) => t.created_at },
+      defaultSort: 'created_at',
+    })
+    // 镜像后端 serialize()：业务字段投影（缺字段 → unknown/not_evaluated/unverified/[]）
+    return okPage({ ...page, items: page.items.map(projectTestOut) }, requestId)
   })),
 
   http.get(`${API}/tests/:id`, guarded('tests:read', async ({ requestId }, { params }) => {
     const t = tests.find((x) => x.id === params.id)
     if (!t) return fail(404, 'NOT_FOUND', '测试不存在')
     advanceTest(t)
-    return ok(t, requestId)
+    return ok(projectTestOut(t), requestId)
   })),
 
   http.post(`${API}/runtimes/:id/tests`, guarded('tests:write', async (ctx, { request, params }) => {
@@ -161,8 +161,24 @@ export const opsHandlers = [
     const timeoutErr = validateTestTimeout(body.timeout_seconds)
     // N-M1：契约 timeout_seconds le=300；后端 RequestValidationError → 400（实机验证），镜像之。
     if (timeoutErr) return fail(400, 'VALIDATION_ERROR', timeoutErr)
+    // R2-MINOR + D1-INFO-1：后端 prompt 有默认值且无空串规则（schemas.py:667）→ 缺字段在后端不可达；
+    // 空白串（''/'   '）后端会原样接受，mock 用 !prompt?.trim() 统一判 400 属「前端更严」（不放行脏数据）；
+    // 状态码按实机口径取 400（errors.py:151-161 全局 RequestValidationError → 400）。
     if ((body.level === 'agent_e2e' || body.level === 'release_smoke') && !body.prompt?.trim())
-      return fail(422, 'VALIDATION_ERROR', 'E2E/冒烟测试必须提供测试提示词')
+      return fail(400, 'VALIDATION_ERROR', 'E2E/冒烟测试必须提供测试提示词')
+    // FA-03：execution_profile 校验镜像后端（枚举 400 VALIDATION_ERROR / capability 409 /
+    // explicit+profile 400 / 已发布应用体 409 / 非 L4 400）
+    // R1-MINOR-2：jobs.py:88-99 的前置条件不止 applied_version_id，还要求版本存在、
+    // status=='published' 且 applied_body 非空 → 传入 mock 的已应用版本事实。
+    const applied = rt.applied_version_id
+      ? configVersions.find((v) => v.id === rt.applied_version_id) ?? null
+      : null
+    const profileErr = validateExecutionProfile(
+      body,
+      rt,
+      applied ? { status: applied.status, body: applied.body as Record<string, unknown> | null } : null,
+    )
+    if (profileErr) return fail(profileErr.status, profileErr.code, profileErr.message)
     const test: TestRun = {
       id: nextId('test'),
       runtime_id: rt.id,

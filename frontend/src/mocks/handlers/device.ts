@@ -50,7 +50,7 @@ export const deviceHandlers = [
   }),
   http.post(`${API}/devices/rotate`, async ({ request }) => {
     const body = (await request.json()) as { device_id?: string }
-    if (!body.device_id) return fail(422, 'VALIDATION_ERROR', '缺少 device_id')
+    if (!body.device_id) return fail(400, 'VALIDATION_ERROR', '缺少 device_id')
     const credential = await sha256Hex(`rotate:${body.device_id}:${Date.now()}:${uuid()}`)
     return ok({ device_id: body.device_id, rotated_at: nowIso(), credential_hint: `${credential.slice(0, 8)}…` })
   }),

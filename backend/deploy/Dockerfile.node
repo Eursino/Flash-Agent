@@ -1,10 +1,15 @@
 # Node Supervisor 镜像
 # 注意：不挂载 /var/run/docker.sock；通过 FA_NODE_DOCKER_API（Docker API over TCP/TLS）操作容器
-FROM python:3.13-slim AS base
+ARG BASE_IMAGE=dockerproxy.net/library/python:3.13-slim
+FROM ${BASE_IMAGE} AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
+
+# 默认国内 PyPI 镜像；回退国际源或自建 HTTP 索引时可用 PIP_INDEX / PIP_TRUSTED_HOST 覆盖
+ARG PIP_INDEX=https://mirrors.aliyun.com/pypi/simple
+ARG PIP_TRUSTED_HOST=mirrors.aliyun.com
 
 # P3-4（v1.1 旅程缺陷）：构建版本 tag 注入镜像（与 Console 的部署命令镜像 tag 同源）。
 ARG FA_BUILD_VERSION=""
@@ -16,7 +21,7 @@ RUN groupadd --system --gid 10001 flashagent \
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -i "${PIP_INDEX}" --trusted-host "${PIP_TRUSTED_HOST:-mirrors.aliyun.com}" -r requirements.txt
 
 COPY node ./node
 COPY shared ./shared

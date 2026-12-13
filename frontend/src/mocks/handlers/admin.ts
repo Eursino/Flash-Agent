@@ -61,16 +61,16 @@ export const adminHandlers = [
     guarded('users:read', async (ctx, { request }) => {
       const body = (await request.json()) as CreateUserRequest
       if (!body.username || body.username.trim().length < 3) {
-        return fail(422, 'VALIDATION_ERROR', '用户名至少 3 个字符')
+        return fail(400, 'VALIDATION_ERROR', '用户名至少 3 个字符')
       }
       if (!body.password || body.password.length < 8) {
-        return fail(422, 'VALIDATION_ERROR', '初始口令至少 8 个字符')
+        return fail(400, 'VALIDATION_ERROR', '初始口令至少 8 个字符')
       }
       if (users.some((u) => u.username === body.username.trim())) {
         return fail(409, 'DUPLICATE', '用户名已存在')
       }
       const bindErr = validateRolePayload(body.roles, body.scope_type, body.scope_id)
-      if (bindErr) return fail(422, 'VALIDATION_ERROR', bindErr)
+      if (bindErr) return fail(400, 'VALIDATION_ERROR', bindErr)
       const scopeType = (body.scope_type ?? 'global') as Grant['scope_type']
       const grants: Grant[] = (body.roles ?? []).map((role) => ({
         role: role as RoleCode,
@@ -101,13 +101,13 @@ export const adminHandlers = [
       if (!user) return fail(404, 'NOT_FOUND', '用户不存在')
       const body = (await request.json()) as PatchUserRequest
       if (body.status && !['active', 'disabled'].includes(body.status)) {
-        return fail(422, 'VALIDATION_ERROR', '状态不合法')
+        return fail(400, 'VALIDATION_ERROR', '状态不合法')
       }
       // 安全约束：不允许停用最后一个系统管理员（UserPatch 不含 roles，角色不在此变更）
       const isAdmin = (u: { roles: RoleCode[]; status: string }) =>
         u.status === 'active' && u.roles.includes('system_admin')
       if (isAdmin(user) && body.status === 'disabled' && users.filter(isAdmin).length <= 1) {
-        return fail(422, 'LAST_ADMIN', '不能停用最后一个系统管理员')
+        return fail(400, 'LAST_ADMIN', '不能停用最后一个系统管理员')
       }
       if (body.status) user.status = body.status
       if (body.display_name != null) user.display_name = body.display_name

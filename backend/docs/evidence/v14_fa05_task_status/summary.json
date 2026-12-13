@@ -1,0 +1,21 @@
+{
+  "commit": "fc4f38c",
+  "branch": "v1.4/fa05-task-status",
+  "baseline": "2a370b5",
+  "focused_final": {"passed": 25, "failed": 0, "log": "final_focused.log"},
+  "targeted_after": {"passed": 226, "failed": 0, "errors": 0, "log": "targeted_after.log"},
+  "before_fa01_fa04": {"passed": 123, "failed": 0, "errors": 0, "log": "before_fa01_fa04.log"},
+  "postgres_matrix": {"passed": 2885, "skipped": 8, "failed": 0, "errors": 0,
+                      "duration_seconds": 1403.31, "log": "postgres_matrix.log",
+                      "junit": "postgres_matrix.xml"},
+  "openapi": {"md5": "724f75dd4151b79c39a462e064b8e5e0", "copies": 4,
+              "managed_copies": ["backend 分支树", "项目 docs", "前端 docs", "前端 contract-snapshot"],
+              "copy_manifest": "../v14_fa05_fix_r1/openapi_manifest.json",
+              "console_schema_drift": false, "guard_passed": 2},
+  "secret_scan": {"files": 15, "password_values": 3, "matches": 0},
+  "t06": {"state": "completed", "technical_passed": true, "task_status": "partial",
+          "task_reason": "missing_required_result", "evaluation_basis": "assertion",
+          "missing_steps": ["purchase_contract_list"], "passed": false},
+  "environment": {"project_containers_started": 0, "real_external_connections": 0,
+                  "existing_unrelated_containers": ["hermes01", "hermes02", "hermes03"]}
+}

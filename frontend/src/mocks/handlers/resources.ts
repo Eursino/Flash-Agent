@@ -102,7 +102,7 @@ import {
 
 /** CR-003 模拟上游模型目录：形状镜像 Mock LLM GET /v1/models 的 data 条目
  * （id/created/owned_by）；id 与种子 Provider 的 model_id 对应。 */
-/** enrollment ttl_seconds Query(3600, ge=60, le=86400) 镜像；非法返回 null（调用方回 422） */
+/** enrollment ttl_seconds Query(3600, ge=60, le=86400) 镜像；非法返回 null（调用方回 400 VALIDATION_ERROR） */
 function parseEnrollmentTtl(request: Request): number | null {
   const raw = new URL(request.url).searchParams.get('ttl_seconds')
   if (raw === null) return 3600
@@ -191,13 +191,13 @@ function validateArtifactCreate(body: CreateArtifactRequest): Response | null {
     fields.push({ loc: ['body', 'body'], type: 'string_too_short', msg: 'String should have at least 1 character' })
   else if (body.body.length > 262144)
     fields.push({ loc: ['body', 'body'], type: 'string_too_long', msg: 'String should have at most 262144 characters' })
-  if (fields.length) return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', { fields })
+  if (fields.length) return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', { fields })
   return null
 }
 
 /** 镜像 RuntimeGroupMembers（pydantic）：runtime_ids string[] minItems=1 maxItems=200。
  *  后端 RequestValidationError 统一映射 400 VALIDATION_ERROR（console/api/errors.py:119，
- *  实机验证空数组 → 400），故用 400 而非 422，与真实后端状态码一致。 */
+ *  实机验证空数组 → 400），故用 400（而非 FastAPI 默认的校验状态码），与真实后端状态码一致。 */
 function validateMemberIds(v: unknown): Response | null {
   const fields: { loc: (string | number)[]; type: string; msg: string }[] = []
   if (!Array.isArray(v)) {
@@ -214,8 +214,8 @@ function validateMemberIds(v: unknown): Response | null {
 }
 
 /** 镜像 ChannelCreate/ChannelPatch pydantic 字段校验 → 400 VALIDATION_ERROR。
- *  后端 RequestValidationError 统一映射 400（console/api/errors.py:119；OpenAPI 静态声明
- *  422 但实机为 400 —— t_ac432fa3 真实后端探针 B8 实测），details.fields=[{loc,type,msg}]。 */
+ *  后端 RequestValidationError 统一映射 400（console/api/errors.py:119；OpenAPI 静态声明的
+ *  FastAPI 默认校验状态码与实机不符 —— t_ac432fa3 真实后端探针 B8 实测），details.fields=[{loc,type,msg}]。 */
 function validateChannelPydantic(body: Partial<ChannelInput>, patch: boolean): Response | null {
   const fields: { loc: string[]; type: string; msg: string }[] = []
   const strField = (key: 'name' | 'runtime_id' | 'secret_ref_id', maxLen: number, required: boolean, nullable: boolean) => {
@@ -388,6 +388,28 @@ function normalizePresetTokenOptions(options: Record<string, unknown>): Record<s
 }
 
 /**
+ * D2-MINOR-1（t_da705439）：provider-presets 表单校验错误按后端**实机分派**取错误码。
+ * 后端分派形状（backend ffdd00f，只读取证，未改后端）：
+ *  - Pydantic（schemas.py:924-933 ProviderPresetCreate / :936-944 ProviderPresetPatch）**先于**
+ *    服务层执行：name / base_url / model_id / provider_kind / secret_ref_id 的长度与枚举、
+ *    options 非对象 → 全局 RequestValidationError 处理器（errors.py:151-161）→ 400 VALIDATION_ERROR；
+ *  - options 内的 token 单位/越界族（max_tokens / context_window_tokens）由服务层
+ *    resource_service.py::validate_provider_options → _token_limit 判定 —— 解析失败 :448、
+ *    越界 :452-455 → 400 INVALID_PROVIDER_OPTION。
+ * 因此：非 token 族错误存在时仍回 VALIDATION_ERROR（Pydantic 先行，服务层不可达），
+ * 仅 token 族错误才回 INVALID_PROVIDER_OPTION —— 按实机分派，不做一刀切。
+ * message 与 details 形状保持既有（仅错误码分派）。
+ */
+const TOKEN_OPTION_ERROR_KEYS = ['max_tokens', 'context_window_tokens']
+function providerFormError(errors: Record<string, string>): Response {
+  const keys = Object.keys(errors)
+  const hasNonToken = keys.some((k) => !TOKEN_OPTION_ERROR_KEYS.includes(k))
+  if (hasNonToken || keys.length === 0)
+    return fail(400, 'VALIDATION_ERROR', '表单校验失败', errors)
+  return fail(400, 'INVALID_PROVIDER_OPTION', '表单校验失败', errors)
+}
+
+/**
  * R1 MINOR-1（t_84b0d9fa）：镜像后端 validate_channel_secret_refs
  * （resource_service.py:880 @602775a）—— settings 里的 bot_secret_ref（strip 后非空）
  * 按 find_secret_by_ref 同口径（名称或 id）解析密钥库；未命中 → 400 SECRET_REF_NOT_FOUND，
@@ -428,7 +450,7 @@ export const resourceHandlers = [
 
   http.post(`${API}/nodes`, guarded('nodes:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateNodeRequest
-    if (!body.name?.trim()) return fail(422, 'VALIDATION_ERROR', 'Node 名称不能为空')
+    if (!body.name?.trim()) return fail(400, 'VALIDATION_ERROR', 'Node 名称不能为空')
     if (nodes.some((n) => n.name === body.name.trim()))
       return fail(409, 'DUPLICATE', '同名 Node 已存在')
     const node = {
@@ -456,7 +478,7 @@ export const resourceHandlers = [
     if (!node) return fail(404, 'NODE_NOT_FOUND', 'Node 不存在')
     const ttl = parseEnrollmentTtl(request)
     if (ttl === null) {
-      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+      return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', {
         fields: [{ loc: ['query', 'ttl_seconds'], type: 'int_parsing', msg: 'ttl_seconds 须为 60~86400 的整数' }],
       })
     }
@@ -568,13 +590,13 @@ export const resourceHandlers = [
   http.post(`${API}/runtimes`, guarded('runtimes:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateRuntimeRequest
     const node = nodes.find((n) => n.id === body.node_id)
-    if (!node) return fail(422, 'VALIDATION_ERROR', '必须选择有效 Node')
+    if (!node) return fail(400, 'VALIDATION_ERROR', '必须选择有效 Node')
     const groupIds: string[] = []
     const siblings = runtimes
       .filter((r) => r.node_id === body.node_id && (r.group_ids ?? []).some((g) => groupIds.includes(g)))
       .map((r) => r.name)
     const nameErr = validateRuntimeName(body.name ?? '', siblings)
-    if (nameErr) return fail(422, 'VALIDATION_ERROR', nameErr)
+    if (nameErr) return fail(400, 'VALIDATION_ERROR', nameErr)
     const rt = {
       id: nextId('rt'),
       node_id: node.id,
@@ -773,7 +795,7 @@ export const resourceHandlers = [
     if (rt.status === 'revoked') return fail(409, 'RUNTIME_REVOKED', 'Runtime 已注销；重新接入需重新授权注册')
     const ttl = parseEnrollmentTtl(request)
     if (ttl === null) {
-      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+      return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', {
         fields: [{ loc: ['query', 'ttl_seconds'], type: 'int_parsing', msg: 'ttl_seconds 须为 60~86400 的整数' }],
       })
     }
@@ -843,21 +865,22 @@ export const resourceHandlers = [
     if (!hasRuntimeScope(ctx.user, rt)) return fail(403, 'FORBIDDEN', '超出角色资源范围')
     const raw = (await request.json()) as { tags?: unknown }
     // R6-FE-2 MINOR-5a：RuntimeTagsUpdate.tags 有 default_factory=list ——
-    // 缺省键 = 清空（200）；仅显式 null/非数组才 422 list_type
+    // 缺省键 = 清空（200）；仅显式 null/非数组才 400 list_type
     const tagsInput: unknown = raw.tags === undefined ? [] : raw.tags
-    // pydantic RuntimeTagsUpdate：tags list[str] max_length=20 → 超限 422（先于业务规范化）
+    // pydantic RuntimeTagsUpdate：tags list[str] max_length=20 → 超限 400 VALIDATION_ERROR
+    //（实机 errors.py:151-161 统一映射；先于业务规范化）
     if (!Array.isArray(tagsInput)) {
-      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+      return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', {
         fields: [{ loc: ['body', 'tags'], type: 'list_type', msg: 'Input should be a valid list' }],
       })
     }
     if (tagsInput.length > 20) {
-      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+      return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', {
         fields: [{ loc: ['body', 'tags'], type: 'too_long', msg: 'List should have at most 20 items after validation' }],
       })
     }
     if (tagsInput.some((t) => typeof t !== 'string')) {
-      return fail(422, 'VALIDATION_ERROR', '请求参数校验失败', {
+      return fail(400, 'VALIDATION_ERROR', '请求参数校验失败', {
         fields: [{ loc: ['body', 'tags'], type: 'string_type', msg: 'Input should be a valid string' }],
       })
     }
@@ -903,7 +926,7 @@ export const resourceHandlers = [
 
   http.post(`${API}/runtime-groups`, guarded('runtimes:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateRuntimeGroupRequest
-    if (!body.name?.trim()) return fail(422, 'VALIDATION_ERROR', '分组名称不能为空')
+    if (!body.name?.trim()) return fail(400, 'VALIDATION_ERROR', '分组名称不能为空')
     if (runtimeGroups.some((g) => g.name === body.name.trim()))
       return fail(409, 'DUPLICATE', '同名分组已存在')
     const memberIds: string[] = []
@@ -1099,7 +1122,7 @@ export const resourceHandlers = [
     const body = (await request.json()) as ProviderPresetInput
     const errors = validateProviderForm(body)
     if (Object.keys(errors).length > 0)
-      return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+      return providerFormError(errors)
     if (providers.some((p) => p.name === body.name.trim()))
       return fail(409, 'DUPLICATE', '同名预设已存在')
     const preset = {
@@ -1247,7 +1270,7 @@ export const resourceHandlers = [
     const merged = { ...p, ...body, options: { ...p.options, ...(body.options ?? {}) } }
     const errors = validateProviderForm(merged as ProviderPresetInput)
     if (Object.keys(errors).length > 0)
-      return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+      return providerFormError(errors)
     // v1.2.1：单位字符串落库前归一为 int（镜像后端 _token_limit，存储恒为 int）
     merged.options = normalizePresetTokenOptions(merged.options)
     Object.assign(p, merged, {
@@ -1285,9 +1308,9 @@ export const resourceHandlers = [
   http.post(`${API}/profiles`, guarded('profiles:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateProfileRequest
     if (!body.name?.trim() || !body.slug?.trim())
-      return fail(422, 'VALIDATION_ERROR', '名称与 slug 不能为空')
+      return fail(400, 'VALIDATION_ERROR', '名称与 slug 不能为空')
     if (!/^[a-z0-9][a-z0-9-]{1,63}$/.test(body.slug))
-      return fail(422, 'VALIDATION_ERROR', 'slug 仅允许小写字母/数字/连字符')
+      return fail(400, 'VALIDATION_ERROR', 'slug 仅允许小写字母/数字/连字符')
     if (profiles.some((p) => p.slug === body.slug))
       return fail(409, 'DUPLICATE', 'slug 已存在')
     const profile = {
@@ -1368,7 +1391,7 @@ export const resourceHandlers = [
   })),
 
   // B-11/N-M2：镜像后端 POST /profiles/{id}/artifacts ——
-  // profiles:write；422 pydantic 字段校验 → 400 ARTIFACT_EMPTY/路径校验 → 413 超 256KB；201。
+  // profiles:write；pydantic 字段校验 400 VALIDATION_ERROR → 业务 400 ARTIFACT_EMPTY/路径校验 → 413 超 256KB；201。
   http.post(`${API}/profiles/:id/artifacts`, guarded('profiles:write', async (ctx, { request, params }) => {
     const profile = profiles.find((p) => p.id === params.id)
     if (!profile) return fail(404, 'PROFILE_NOT_FOUND', 'Profile 不存在')
@@ -1437,7 +1460,7 @@ export const resourceHandlers = [
   http.post(`${API}/mcp-servers`, guarded('configs:write', async (ctx, { request }) => {
     const body = (await request.json()) as McpServerInput
     const errors = validateMcpForm(body)
-    if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+    if (Object.keys(errors).length > 0) return fail(400, 'VALIDATION_ERROR', '表单校验失败', errors)
     // SEC-007 闸门（镜像 create_mcp_server）：新建无已发现工具，仅配置级 risk_level=privileged 设闸；
     // intent=显式提交的创建体，target_id=name。与后端一致：MCP 路径只 enforce 不 consume
     // （凭据保持 confirmed 至 TTL 到期），审计亦不附确认链。
@@ -1507,9 +1530,9 @@ export const resourceHandlers = [
       allowed_tools: (mergedSettings.allowed_tools as string[] | undefined) ?? [],
     }
     const errors = validateMcpForm(merged as McpServerInput)
-    if (Object.keys(errors).length > 0) return fail(422, 'VALIDATION_ERROR', '表单校验失败', errors)
+    if (Object.keys(errors).length > 0) return fail(400, 'VALIDATION_ERROR', '表单校验失败', errors)
     const toolErr = validateAllowedTools(merged.allowed_tools, (merged.tools ?? []).map((t) => t.name))
-    if (toolErr) return fail(422, 'VALIDATION_ERROR', toolErr)
+    if (toolErr) return fail(400, 'VALIDATION_ERROR', toolErr)
     Object.assign(m, merged, {
       secret_configured: Boolean(m.secret_ref_id),
       updated_at: nowIso(),
@@ -1579,7 +1602,7 @@ export const resourceHandlers = [
   http.post(`${API}/channels`, guarded('channels:write', async (ctx, { request }) => {
     const body = (await request.json()) as ChannelInput
     // 镜像 ChannelCreate + create_channel：pydantic 字段校验 → 400 VALIDATION_ERROR
-    //（实机口径，OpenAPI 静态 422 与运行时不符，见 validateChannelPydantic 注释）；
+    //（实机口径，OpenAPI 静态声明的 FastAPI 默认校验状态码与运行时不符，见 validateChannelPydantic 注释）；
     // 重名 409、settings 契约归一化（未知键 400 INVALID_CHANNEL_SETTING）、SecretRef 存在性 400；
     // MAJOR-03 总数上限 16（400 CHANNEL_LIMIT_EXCEEDED）；MAJOR-02 归属解析
     //（404 RUNTIME_NOT_FOUND / 400 CHANNEL_RUNTIME_REQUIRED）+ bot_id 唯一（409）
@@ -1871,7 +1894,7 @@ export const resourceHandlers = [
     const body = (await request.json()) as CreateSecretRequest
     const nameErr = validateSecretName(body.name ?? '')
     const valueErr = validateSecretValue(body.value ?? '')
-    if (nameErr || valueErr) return fail(422, 'VALIDATION_ERROR', nameErr ?? valueErr ?? '参数错误')
+    if (nameErr || valueErr) return fail(400, 'VALIDATION_ERROR', nameErr ?? valueErr ?? '参数错误')
     if (secrets.some((s) => s.name === body.name.trim()))
       return fail(409, 'DUPLICATE', '同名 Secret 已存在')
     const meta = {
@@ -1906,7 +1929,7 @@ export const resourceHandlers = [
       ...readConfirmationHeaders(request),
     })
     const valueErr = validateSecretValue(body.value ?? '')
-    if (valueErr) return fail(422, 'VALIDATION_ERROR', valueErr)
+    if (valueErr) return fail(400, 'VALIDATION_ERROR', valueErr)
     s.key_version += 1
     s.fingerprint = await sha256Hex(body.value ?? '')
     s.configured = true
@@ -1996,7 +2019,10 @@ export const resourceHandlers = [
   http.post(`${API}/secret-bindings`, guarded('configs:write', async (ctx, { request }) => {
     const body = (await request.json()) as CreateSecretBindingRequest
     const s = secrets.find((x) => x.id === body.secret_id)
-    if (!s) return fail(422, 'VALIDATION_ERROR', 'Secret 不存在')
+    // D2-INFO-2（t_da705439）：绑定目标密钥不存在 → 404 SECRET_NOT_FOUND
+    // （后端 secret_service.py:259-263 bind_secret 实机；旧 mock 归 400 VALIDATION_ERROR）。
+    // message 保持既有措辞（本卡只对齐状态码与错误码）。
+    if (!s) return fail(404, 'SECRET_NOT_FOUND', 'Secret 不存在')
     const binding = {
       id: nextId('bind'),
       secret_id: body.secret_id,

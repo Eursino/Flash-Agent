@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from console.api.errors import ApiError
 from console.db.models import Runtime, TestRun
+from console.services import test_service
 
 REPORT_SCHEMA_VERSION = "1.0"
 REDACTION_POLICY_VERSION = "1.0"
@@ -380,6 +381,7 @@ def run_view(run: TestRun) -> dict[str, Any]:
         "passed": result.get("passed"),
         "tools_used": [str(name) for name in result.get("tools_used") or []][:32],
         "case": _case_view(result, request),
+        **test_service.business_result_view(result),
     }
 
 
@@ -638,6 +640,29 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"| `{view.get('id')}` | {view.get('status')} | {view.get('duration_ms')} | "
             f"{metrics.get('model_calls')} | {metrics.get('tool_rounds')} | "
             f"{metrics.get('recovery_calls')} | {errors} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## 业务结论",
+            "",
+            "| Job | 任务状态 | 原因 | 评估依据 | 缺失步骤 | 技术通过 | 模型结束原因 |",
+            "|---|---|---|---|---|---|---|",
+        ]
+    )
+    for view in report.get("runs") or []:
+        missing_steps = view.get("missing_steps")
+        missing = (
+            ", ".join(str(item) for item in missing_steps) or "-"
+            if isinstance(missing_steps, list)
+            else "-"
+        )
+        technical = view.get("technical_passed")
+        technical_label = "-" if technical is None else ("是" if technical else "否")
+        lines.append(
+            f"| `{view.get('id')}` | {view.get('task_status')} | {view.get('task_reason')} | "
+            f"{view.get('evaluation_basis')} | {missing} | {technical_label} | "
+            f"{view.get('model_finish_reason') or '-'} |"
         )
     case_runs = [view for view in report.get("runs") or [] if view.get("case")]
     if case_runs:

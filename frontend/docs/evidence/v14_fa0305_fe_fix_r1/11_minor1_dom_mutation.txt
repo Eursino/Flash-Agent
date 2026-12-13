@@ -1,0 +1,57 @@
+# R1-MINOR-1 变异承重验证（去掉提示渲染 → 用例变红）
+# 做法：git stash push -- src/views/TestCenterView.vue（还原 v-else-if 互斥写法）后跑 -t 'R1-MINOR-1'，随后 git stash pop 还原
+# 命令：npx vitest run tests/v14Fa0305Fe.test.ts -t 'R1-MINOR-1'
+# 期望：修复前模板 → 1 failed；修复后模板 → 30 passed
+
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v14Fa0305Fe.test.ts -t R1-MINOR-1
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/v14-fe
+
+(node:30923) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/v14Fa0305Fe.test.ts (30 tests | 1 failed | 29 skipped) 1131ms
+     × R1-MINOR-1：已选 Profile → 切 explicit → 就地提示「已清空」且 form.profile_id 为空 1052ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/v14Fa0305Fe.test.ts > DOM：发起测试表单的 execution_profile 选项 > R1-MINOR-1：已选 Profile → 切 explicit → 就地提示「已清空」且 form.profile_id 为空
+AssertionError: 切换为显式指定应就地提示已清空（原 v-else-if 分支不可达）: expected null to be truthy
+
+- Expected:
+true
+
++ Received:
+null
+
+ ❯ tests/v14Fa0305Fe.test.ts:544:59
+    542|
+    543|     const cleared = q('[data-test="explicit-profile-cleared"]')
+    544|     expect(cleared, '切换为显式指定应就地提示已清空（原 v-else-if 分支不可达）').toBeTruthy()
+       |                                                           ^
+    545|     expect(cleared!.textContent).toContain('已清空 Profile')
+    546|     expect(q('[data-test="explicit-profile-disabled"]')!.textContent).…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 29 skipped (30)
+   Start at  09:54:25
+   Duration  4.91s (transform 1.54s, setup 0ms, import 3.06s, tests 1.13s, environment 532ms)
+
+
+# 修复后模板复跑：
+npm notice run flash-agent-frontend@0.1.0 npx
+npm notice run 'vitest' run tests/v14Fa0305Fe.test.ts
+
+ RUN  v4.1.12 /opt/data/projects/flash-agent/frontend/flash-agent-frontend/.worktrees/v14-fe
+
+(node:30793) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  1 passed (1)
+      Tests  30 passed (30)
+   Start at  09:54:08
+   Duration  11.11s (transform 1.57s, setup 0ms, import 4.04s, tests 6.01s, environment 847ms)
+

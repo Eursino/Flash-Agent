@@ -1,0 +1,13 @@
+{
+  "added_lines_scanned": 324,
+  "patterns": [
+    "hardcoded_secret",
+    "shell_injection",
+    "dangerous_eval_exec",
+    "unsafe_deserialization",
+    "sql_string_formatting"
+  ],
+  "matches": [],
+  "match_count": 0,
+  "result": "PASS"
+}

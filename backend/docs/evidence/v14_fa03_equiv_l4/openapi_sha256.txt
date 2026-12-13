@@ -1,0 +1,4 @@
+a32c27cedbc959e56273ac1c0692e1f38671f176627ab24dfcf3ed29a33e3a0b  docs/contracts/openapi.json
+a32c27cedbc959e56273ac1c0692e1f38671f176627ab24dfcf3ed29a33e3a0b  /opt/data/projects/flash-agent/docs/contracts/openapi.json
+a32c27cedbc959e56273ac1c0692e1f38671f176627ab24dfcf3ed29a33e3a0b  /opt/data/projects/flash-agent/frontend/flash-agent-frontend/docs/contracts/openapi.json
+a32c27cedbc959e56273ac1c0692e1f38671f176627ab24dfcf3ed29a33e3a0b  /opt/data/projects/flash-agent/frontend/flash-agent-frontend/tests/contract-snapshot/openapi.json

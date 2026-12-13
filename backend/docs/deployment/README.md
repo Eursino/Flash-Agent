@@ -47,7 +47,7 @@ docker-compose version || docker compose version                              # 
 | 客户端 `pg_dump`/`pg_restore` | 大版本 ≥ 服务端 | `pg_dump --version`（console 镜像内置 PGDG `postgresql-client-16`） |
 | 数据盘 | 本地盘（禁止 NFS/SMB） | `df -T <PGDATA 所在挂载点>` |
 
-- compose 拓扑自带 `postgres` 服务（`pgvector/pgvector:pg16`），无需另装；
+- compose 拓扑自带 `postgres` 服务（默认 `dockerproxy.net/pgvector/pgvector:pg16`，可用 `FA_PG_IMAGE` 覆盖），无需另装；
 - 用外部 PG 时：先建库、装 vector 扩展，DSN 带 `sslmode=require`，并把
   `FA_ALLOW_INSECURE_PG` 置 0（非 localhost 明文连接会被启动预检拒绝）。
 
@@ -93,8 +93,8 @@ docker build -f deploy/Dockerfile.node    -t flash-agent-node:0.1.0    .
 ```
 
 > console 镜像构建会从 PGDG 装 `postgresql-client-16`（`--build-arg PG_MAJOR` 可换大版本），
-> 供在线备份进程内调用 `pg_dump`/`pg_restore`，因此构建机需能访问 `apt.postgresql.org`；
-> 完全离线时按 01 章 §5.3 的「以已有镜像为基座」方式把客户端装进基座。
+> 默认 key/仓库走国内腾讯云镜像（`PGDG_MIRROR` / `PGDG_KEY_URL` 可覆盖），
+> 供在线备份进程内调用 `pg_dump`/`pg_restore`；完全离线时按 01 章 §5.3 的「以已有镜像为基座」方式把客户端装进基座。
 
 ### 2.4 起 Console + Mock（含 postgres）
 

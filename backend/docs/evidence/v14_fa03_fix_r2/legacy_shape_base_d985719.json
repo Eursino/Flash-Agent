@@ -1,0 +1,30 @@
+{
+  "compare_forced_dry_run": false,
+  "completion_tokens": 0,
+  "dry_run": false,
+  "elapsed_ms": 124,
+  "engine": "flash",
+  "errors": [],
+  "finish_reason": "stop",
+  "level": "agent_e2e",
+  "model_calls": 1,
+  "passed": true,
+  "prompt_tokens": 0,
+  "provider_auth": {
+    "api_key_ref": "",
+    "configured": false,
+    "resolved": false,
+    "source": "none"
+  },
+  "recovery_calls": 0,
+  "state": "completed",
+  "status": "succeeded",
+  "stop_reason": "completed",
+  "summary": "缺少查询工具",
+  "test_session_id": "test:fa03:legacy-shape-probe",
+  "tool_rounds": 0,
+  "tools_used": [],
+  "total_ms": 121,
+  "ttft_ms": 118,
+  "ttfv_ms": 119
+}

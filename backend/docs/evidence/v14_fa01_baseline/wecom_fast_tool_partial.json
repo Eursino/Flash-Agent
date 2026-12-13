@@ -1,0 +1,90 @@
+{
+  "case": "wecom_fast_tool_partial",
+  "baseline": "f0f220a",
+  "rounds": [
+    {
+      "round": 1,
+      "tools_count": 2,
+      "tool_choice": "auto",
+      "roles": [
+        "system",
+        "user"
+      ],
+      "tool_calls": [
+        "company_query_list"
+      ],
+      "tool_call_arguments": [
+        {
+          "customer_name": "松岚贸易"
+        }
+      ],
+      "tool_messages": [],
+      "finish_reason": "tool_calls",
+      "reasoning_bytes": 14,
+      "effective_budget": {
+        "model_calls": 2,
+        "tool_rounds": 1
+      },
+      "profile_marker_present": true,
+      "vendor_reasoning_patch_present": true,
+      "reasoning_effort_present": true
+    },
+    {
+      "round": 2,
+      "tools_count": 0,
+      "tool_choice": "none",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool"
+      ],
+      "tool_calls": [],
+      "tool_call_arguments": [],
+      "tool_messages": [
+        {
+          "name": "company_query_list",
+          "content": "{\"customers\": [{\"id\": \"C42\"}]}"
+        }
+      ],
+      "finish_reason": "stop",
+      "reasoning_bytes": 14,
+      "effective_budget": {
+        "model_calls": 2,
+        "tool_rounds": 1
+      },
+      "profile_marker_present": true,
+      "vendor_reasoning_patch_present": true,
+      "reasoning_effort_present": true
+    }
+  ],
+  "mcp_methods": [
+    "initialize",
+    "tools/list",
+    "initialize",
+    "tools/list",
+    "tools/call"
+  ],
+  "erp_calls": [
+    {
+      "name": "company_query_list",
+      "arguments": {
+        "customer_name": "松岚贸易"
+      }
+    }
+  ],
+  "result": {
+    "answer_matches_receipt": false,
+    "succeeded": true,
+    "state": "completed",
+    "final_content": "当前仅有客户 ID：C42",
+    "mode": null,
+    "run_status": "completed",
+    "passed": null,
+    "budget": null,
+    "model_calls": 2,
+    "tool_rounds": 1,
+    "stop_reason": "completed",
+    "tool_results": []
+  }
+}

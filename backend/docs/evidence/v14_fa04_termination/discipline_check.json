@@ -1,0 +1,10 @@
+{
+  "project_containers_on_host": 0,
+  "containers_started_by_task": 0,
+  "real_model_connections": 0,
+  "real_wecom_connections": 0,
+  "real_erp_connections": 0,
+  "postgres_test_connections": "required for the full matrix; isolated per-test schemas",
+  "worktree": "backend/flash-agent-backend/.worktrees/v14-fa04",
+  "branch": "v1.4/fa04-termination"
+}

@@ -1,0 +1,49 @@
+{
+  "result": {
+    "status": "succeeded",
+    "passed": true,
+    "errors": [],
+    "model_calls": 2,
+    "tool_rounds": 1,
+    "recovery_calls": 0,
+    "ttft_ms": 4,
+    "ttfv_ms": 4,
+    "total_ms": 37,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "finish_reason": "stop",
+    "state": "completed",
+    "stop_reason": "completed",
+    "model_finish_reason": "stop",
+    "engine": "flash",
+    "dry_run": false,
+    "compare_forced_dry_run": false,
+    "tools_used": [
+      "company_query_list"
+    ],
+    "summary": "当前仅有客户 ID：C42",
+    "test_session_id": "fa05",
+    "provider_auth": {
+      "source": "none",
+      "api_key_ref": "",
+      "resolved": false,
+      "configured": false
+    },
+    "technical_passed": true,
+    "task_status": "unknown",
+    "task_reason": "no_business_assertion",
+    "evaluation_basis": "unverified",
+    "missing_steps": [],
+    "level": "l4",
+    "elapsed_ms": 38
+  },
+  "contract_no": "PO-<DYNAMIC>",
+  "erp_calls": [
+    {
+      "name": "company_query_list",
+      "arguments": {
+        "customer_name": "松岚贸易"
+      }
+    }
+  ]
+}

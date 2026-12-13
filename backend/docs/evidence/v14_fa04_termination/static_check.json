@@ -1,0 +1,7 @@
+{
+  "files_checked": 17,
+  "syntax_failures": [],
+  "lines_over_110": [],
+  "ruff_available": false,
+  "result": "PASS"
+}

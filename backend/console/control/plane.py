@@ -558,10 +558,21 @@ class ControlPlane:
         specs: list[CommandSpec] = []
         runs = db.query(TestRun).filter(TestRun.status == "queued").all()
         for run in runs:
-            if not self.hub.is_online("runtime", run.runtime_id):
-                continue
             request = test_service.request_payload(run)
             runtime = db.get(Runtime, run.runtime_id)
+            execution_profile = request.get("execution_profile")
+            if execution_profile is not None and not test_service.supports_execution_profile(
+                runtime
+            ):
+                test_service.mark_failed(
+                    db,
+                    run,
+                    "Runtime 不支持 test_execution_profile",
+                    "RUNTIME_CAPABILITY_UNSUPPORTED",
+                )
+                continue
+            if not self.hub.is_online("runtime", run.runtime_id):
+                continue
             payload = {
                 "test_run_id": run.id,
                 "level": run.level,
@@ -582,6 +593,20 @@ class ControlPlane:
                 "compare_engines": request.get("compare_engines") or [],
                 "applied_version_id": runtime.applied_version_id if runtime else None,
             }
+            if execution_profile is not None:
+                payload["execution_profile"] = execution_profile
+                payload["synthetic_history"] = request.get("synthetic_history") or []
+                if execution_profile == "runtime_equivalent":
+                    payload.update(
+                        {
+                            "profile_id": request.get("profile_id"),
+                            "profile_version": request.get("profile_version"),
+                            "profile_digest": request.get("profile_digest"),
+                            "config_version_id": request.get("config_version_id"),
+                            "config_sha256": request.get("config_sha256"),
+                            "applied_version_id": request.get("config_version_id"),
+                        }
+                    )
             test_service.mark_running(db, run)
             specs.append(
                 CommandSpec(
